@@ -1,4 +1,5 @@
 import React from 'react';
+import SEO from '../SEO';
 
 const PrivacyPolicy = () => {
   const sections = [
@@ -16,6 +17,10 @@ const PrivacyPolicy = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 py-24 px-4">
+      <SEO 
+        title="Privacy Policy" 
+        description="Read the privacy policy of Bluestone Group of Institutions to understand how we collect, use, and protect your personal information."
+      />
       <div className="max-w-5xl mx-auto bg-white shadow-md rounded-lg overflow-hidden border border-gray-200">
         
         {/* Header Section */}

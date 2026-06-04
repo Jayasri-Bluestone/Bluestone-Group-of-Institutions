@@ -10,6 +10,7 @@ import {
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
 import { API_BASE_URL } from '../../apiConfig';
+import SEO from '../SEO';
 
 export function TechPark() {
   const navigate = useNavigate();
@@ -72,6 +73,10 @@ export function TechPark() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-rose-50 to-white">
+      <SEO 
+        title="Tech Park" 
+        description="Premium technology park providing state-of-the-art infrastructure and flexible office spaces for startups and enterprises to thrive."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-12 overflow-hidden">
         <motion.div

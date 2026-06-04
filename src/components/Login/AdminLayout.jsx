@@ -16,8 +16,9 @@ export function AdminLayout() {
 
   const menuItems = [
     { path: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-     { path: '/admin/careers', label: 'Careers', icon: FaCalendar },
-          { path: '/admin/applicants', label: 'Job Applicants', icon: FaCalendar },
+    { path: '/admin/team', label: 'Manage Team', icon: Users },
+    { path: '/admin/careers', label: 'Careers', icon: FaCalendar },
+    { path: '/admin/applicants', label: 'Job Applicants', icon: FaCalendar },
     { path: '/admin/media', label: 'Media Manager', icon: FaImage },
     { path: '/admin/settings', label: 'Settings', icon: Settings },
   ];

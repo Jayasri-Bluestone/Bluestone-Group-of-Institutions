@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Lightbulb, Target, TrendingUp, Users, Rocket, Zap, Search, PieChart } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
+import SEO from '../SEO';
 
 export function BusinessIdeas() { // Removed { onBack } from props
   // 2. Initialize the navigate function
@@ -27,6 +28,10 @@ export function BusinessIdeas() { // Removed { onBack } from props
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO 
+        title="Business Ideas & Startup Incubator" 
+        description="Transform your innovative concepts into successful ventures with our capital, mentorship, and strategic framework."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-20 overflow-hidden bg-slate-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">

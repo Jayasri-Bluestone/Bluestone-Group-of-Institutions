@@ -3,7 +3,8 @@ import { toast } from 'react-hot-toast';
 import { Mail, Lock, ShieldCheck, RefreshCw, Eye, EyeOff } from 'lucide-react';
 import { API_BASE_URL_PORTAL } from '../../../apiConfig';
 import { RiAdminFill, RiAdminLine } from 'react-icons/ri';
-import loginBg from '../../../assets/bluestone.png';
+import loginBg from '../../../assets/bgoi_login_bg_bright.png';
+import SEO from '../../SEO';
 
 const LoginPage = ({ onLoginSuccess }) => {
   const [captchaText, setCaptchaText] = useState("");
@@ -50,13 +51,17 @@ const LoginPage = ({ onLoginSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden bg-slate-900">
+    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden bg-slate-50">
+      <SEO 
+        title="Portal Login" 
+        description="Login to the Bluestone Group of Institutions Portal to manage your enquiries and leads."
+      />
       {/* Background Image with Premium Overlay */}
       <div 
         className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat transition-transform duration-[20s] hover:scale-110"
         style={{ backgroundImage: `url(${loginBg})` }}
       />
-      <div className="absolute inset-0 z-0 bg-gradient-to-b from-black/60 via-black/40 to-black/60 backdrop-blur-[2px]" />
+      <div className="absolute inset-0 z-0 bg-white/50 backdrop-blur-[1px]" />
 
       <div className="relative z-10 bg-white/95 backdrop-blur-xl w-full max-w-md rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.3)] overflow-hidden border border-white/20">
        <div className="bg-red-600 p-8 text-center text-white relative overflow-hidden">

@@ -114,6 +114,7 @@ export function Footer() {
             </div>
           ))}
           
+          
           {/* Newsletter / CTA Placeholder */}
           <div className="col-span-2 md:col-span-3 lg:col-span-1 space-y-6">
              <h4 className="text-xs font-black text-red-600 uppercase tracking-[0.2em]">Excellence</h4>

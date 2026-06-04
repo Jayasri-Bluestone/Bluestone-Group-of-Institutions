@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState, useRef } from "react";
 import { formatToLocalDateTime } from '../../../utils/timeUtils';
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
-import { Search, RefreshCcw, History, Edit, X, Eye, Trash2, DeleteIcon, ChevronUp, ChevronDown } from "lucide-react";
+import { Search, RefreshCcw, History, Edit, X, Eye, Trash2, DeleteIcon, ChevronUp, ChevronDown, Mail, PenTool, CheckCircle2, FileText, UploadCloud, Send } from "lucide-react";
 import Pagination from "../Layout/Pagination";
 import LoadingScreen from "../Layout/LoadingScreen";
 import { API_BASE_URL_PORTAL } from "../../../apiConfig";
@@ -31,7 +31,10 @@ const BGILeads = ({ user }) => {
     if (["TL", "Coordinator", "Head", "Admin"].includes(r)) return "ADMIN";
     return "STAFF";
   };
-  const isStaffTier = getTier(user) === "STAFF";
+  const tier = getTier(user);
+  const isSuperAdmin = tier === "SUPER_ADMIN";
+  const isStaffTier = tier === "STAFF";
+  const isAgent = user?.user_type === 'AGENT' || String(user?.role || '').toLowerCase().includes('agent');
 
   const { view = "all-enquiry" } = useParams();
   const location = useLocation();
@@ -45,6 +48,9 @@ const BGILeads = ({ user }) => {
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [remarksHistory, setRemarksHistory] = useState([]);
   const [historyCandidate, setHistoryCandidate] = useState("");
+  const [remarksHistoryModal, setRemarksHistoryModal] = useState({ show: false, leadId: null, candidateName: "" });
+  const [leadRemarksList, setLeadRemarksList] = useState([]);
+  const [loadingRemarksHistory, setLoadingRemarksHistory] = useState(false);
   const [deleteModal, setDeleteModal] = useState({ show: false, ids: [], title: "" });
   const [deleteRemark, setDeleteRemark] = useState("");
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -52,20 +58,284 @@ const BGILeads = ({ user }) => {
   const [selectedLeadIds, setSelectedLeadIds] = useState([]);
   const [bulkAssignStaff, setBulkAssignStaff] = useState("");
   const hasFocusedLeadRef = useRef(false);
+  const hasAppliedFocusRef = useRef(null);
+  const prevFiltersRef = useRef({});
+
+  const [activeSubModal, setActiveSubModal] = useState(null); // 'update_remarks' or 'compose_mail' or null
+  const [remarksText, setRemarksText] = useState("");
+  const [isSavingSubModal, setIsSavingSubModal] = useState(false);
+  
+  // Composer States
+  const [composerDraft, setComposerDraft] = useState({
+      subject: "",
+      description: "",
+      includeCandidateBCC: true,
+      recipientUserIds: [],
+      systemRecipientIds: [],
+      agentRecipientIds: [],
+      primarySystemEmailId: "",
+      attachment: null,
+      attachmentName: "",
+      attachmentType: ""
+  });
+  const [composerStaff, setComposerStaff] = useState([]);
+  const [composerSystemEmails, setComposerSystemEmails] = useState([]);
+  const [composerAgentEmails, setComposerAgentEmails] = useState([]);
+  const [loadingComposerData, setLoadingComposerData] = useState(false);
+
+  const toggleSystemRecipient = (id) => {
+      const idNum = Number(id);
+      setComposerDraft(prev => {
+          const list = prev.systemRecipientIds || [];
+          const exists = list.includes(idNum);
+          return {
+              ...prev,
+              systemRecipientIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
+          };
+      });
+  };
+  
+  const toggleAgentRecipient = (id) => {
+      const idNum = Number(id);
+      setComposerDraft(prev => {
+          const list = prev.agentRecipientIds || [];
+          const exists = list.includes(idNum);
+          return {
+              ...prev,
+              agentRecipientIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
+          };
+      });
+  };
+  
+  const toggleRecipient = (staffId) => {
+      const idNum = Number(staffId);
+      setComposerDraft(prev => {
+          const list = prev.recipientUserIds || [];
+          const exists = list.includes(idNum);
+          return {
+              ...prev,
+              recipientUserIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
+          };
+      });
+  };
+
+  const openComposeMail = async (lead) => {
+      setComposerDraft({
+          subject: "",
+          description: "",
+          includeCandidateBCC: true,
+          recipientUserIds: [],
+          systemRecipientIds: [],
+          agentRecipientIds: [],
+          primarySystemEmailId: "",
+          attachment: null,
+          attachmentName: "",
+          attachmentType: ""
+      });
+      setComposerStaff([]);
+      setComposerSystemEmails([]);
+      setComposerAgentEmails([]);
+      setActiveSubModal('compose_mail');
+      setLoadingComposerData(true);
+      try {
+          const token = localStorage.getItem('token');
+          const headers = { 'Authorization': `Bearer ${token}` };
+          
+          // 1. Fetch domain staff
+          const staffRes = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${lead.id}/domain-staff`, { headers });
+          if (staffRes.ok) {
+              const staff = await staffRes.json();
+              setComposerStaff(Array.isArray(staff) ? staff : []);
+              
+              // Pre-populate with current user if they are in the list
+              if (user?.id && staff.some(s => Number(s.id) === Number(user.id))) {
+                  setComposerDraft(prev => ({ ...prev, recipientUserIds: [Number(user.id)] }));
+              }
+          }
+          
+          // 2. Fetch managed system emails
+          const sysRes = await fetch(`${API_BASE_URL_PORTAL}/api/master/system-emails`, { headers });
+          if (sysRes.ok) {
+              const sys = await sysRes.json();
+              setComposerSystemEmails(Array.isArray(sys) ? sys.filter(e => Number(e.is_active) === 1) : []);
+          }
+          
+          // 3. Fetch agent emails if company_name matches
+          if (lead.company_name && !['-', 'Bluestone', 'BGOI', 'Bluestone Group of Institutions'].includes(lead.company_name)) {
+              const agentRes = await fetch(`${API_BASE_URL_PORTAL}/api/agent-mail?company_name=${encodeURIComponent(lead.company_name)}`, { headers });
+              if (agentRes.ok) {
+                  const agents = await agentRes.json();
+                  setComposerAgentEmails(Array.isArray(agents) ? agents : []);
+              }
+          }
+      } catch (err) {
+          console.error("Error loading composer data:", err);
+          toast.error("Failed to load recipient contacts");
+      } finally {
+          setLoadingComposerData(false);
+      }
+  };
+
+  const handleUpdateRemarksSubmit = async (leadId) => {
+      if (!remarksText.trim()) {
+          toast.error("Please enter remark text.");
+          return;
+      }
+      setIsSavingSubModal(true);
+      const tid = toast.loading("Saving remarks...");
+      try {
+          const token = localStorage.getItem('token');
+          const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/remarks`, {
+              method: "PUT",
+              headers: {
+                  "Content-Type": "application/json",
+                  "Authorization": `Bearer ${token}`
+              },
+              body: JSON.stringify({ leadId: Number(leadId), remarks: remarksText })
+          });
+          if (res.ok) {
+              toast.success("Remarks updated successfully!", { id: tid });
+              
+              // Update remarks in lead row inside table state
+              setData(prev => ({
+                  ...prev,
+                  leads: prev.leads.map(l => l.id === leadId ? { ...l, remarks: remarksText } : l)
+              }));
+              
+              setActiveSubModal(null);
+              fetchLeadRemarksHistory(leadId, remarksHistoryModal.candidateName);
+          } else {
+              const errData = await res.json().catch(() => ({}));
+              toast.error(errData.msg || "Failed to update remarks", { id: tid });
+          }
+      } catch (err) {
+          console.error(err);
+          toast.error("Network error. Failed to save remarks.", { id: tid });
+      } finally {
+          setIsSavingSubModal(false);
+      }
+  };
+
+  const handleComposerSendMail = async (lead, sendMail = true) => {
+      if (!composerDraft.subject.trim() || !composerDraft.description.trim()) {
+          toast.error("Subject and Description are required");
+          return;
+      }
+      setIsSavingSubModal(true);
+      const label = sendMail ? "Saving & sending mail..." : "Saving message...";
+      const tid = toast.loading(label);
+      try {
+          const token = localStorage.getItem('token');
+          const payload = {
+              ref_id: lead.id,
+              subject: composerDraft.subject,
+              description: composerDraft.description,
+              recipientUserIds: composerDraft.recipientUserIds,
+              systemRecipientIds: composerDraft.systemRecipientIds,
+              agentRecipientIds: composerDraft.agentRecipientIds,
+              primaryRecipientId: composerDraft.primarySystemEmailId,
+              includeCandidateBCC: composerDraft.includeCandidateBCC,
+              attachment_base64: composerDraft.attachment,
+              attachment_name: composerDraft.attachmentName,
+              attachment_type: composerDraft.attachmentType,
+              send_mail: sendMail
+          };
+          const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${lead.id}/remark-messages/send`, {
+              method: "POST",
+              headers: {
+                  "Content-Type": "application/json",
+                  "Authorization": `Bearer ${token}`
+              },
+              body: JSON.stringify(payload)
+          });
+          if (res.ok) {
+              toast.success(sendMail ? "Mail sent successfully!" : "Remarks message saved locally!", { id: tid });
+              setActiveSubModal(null);
+              fetchLeadRemarksHistory(lead.id, remarksHistoryModal.candidateName);
+          } else {
+              const errData = await res.json().catch(() => ({}));
+              toast.error(errData.msg || errData.error || "Failed to save/send message", { id: tid });
+          }
+      } catch (err) {
+          console.error(err);
+          toast.error("Network error. Failed to save/send.", { id: tid });
+      } finally {
+          setIsSavingSubModal(false);
+      }
+  };
 
   const [search, setSearch] = useState("");
-  const [domain, setDomain] = useState("All");
-  const [status, setStatus] = useState("All");
+  const [domain, setDomain] = useState(() => {
+    try {
+      const qp = new URLSearchParams(window.location.search);
+      return qp.get("domain") || "All";
+    } catch (e) {
+      return "All";
+    }
+  });
+  const [status, setStatus] = useState(() => {
+    try {
+      const qp = new URLSearchParams(window.location.search);
+      return qp.get("status") || "All";
+    } catch (e) {
+      return "All";
+    }
+  });
   const [paymentStatus, setPaymentStatus] = useState("All");
-  const [assignedTo, setAssignedTo] = useState("All");
-  const [todayOnly, setTodayOnly] = useState(false);
-  const [drillDate, setDrillDate] = useState(null);
-  const [drillStartDate, setDrillStartDate] = useState(null);
-  const [drillEndDate, setDrillEndDate] = useState(null);
+  const [assignedTo, setAssignedTo] = useState(() => {
+    try {
+      const qp = new URLSearchParams(window.location.search);
+      return qp.get("assignedTo") || "All";
+    } catch (e) {
+      return "All";
+    }
+  });
+  const [todayOnly, setTodayOnly] = useState(() => {
+    try {
+      const qp = new URLSearchParams(window.location.search);
+      return qp.get("today") === "1";
+    } catch (e) {
+      return false;
+    }
+  });
+  const [drillDate, setDrillDate] = useState(() => {
+    try {
+      const qp = new URLSearchParams(window.location.search);
+      return qp.get("date");
+    } catch (e) {
+      return null;
+    }
+  });
+  const [drillStartDate, setDrillStartDate] = useState(() => {
+    try {
+      const qp = new URLSearchParams(window.location.search);
+      return qp.get("startDate");
+    } catch (e) {
+      return null;
+    }
+  });
+  const [drillEndDate, setDrillEndDate] = useState(() => {
+    try {
+      const qp = new URLSearchParams(window.location.search);
+      return qp.get("endDate");
+    } catch (e) {
+      return null;
+    }
+  });
   const invalidReason = "All";
   const [sortBy, setSortBy] = useState("created_at");
   const [sortOrder, setSortOrder] = useState("desc");
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(`bgi_leads_pageSize_${view}`);
+      return saved ? Number(saved) : 10;
+    } catch (e) {
+      return 10;
+    }
+  });
+  const [companyFilter, setCompanyFilter] = useState('All');
+  const [sourceType, setSourceType] = useState('All');
+  const [agentCompanies, setAgentCompanies] = useState([]);
   const AUTO_REFRESH_MS = 300000; // Updated from 30s to 5m to prevent DB exhaust
 
   const getDomainSlug = (name = "") => {
@@ -116,9 +386,17 @@ const BGILeads = ({ user }) => {
   }, [location.search, resolvedView.apiView]);
 
   useEffect(() => {
-    // Keep pending page size numeric; boolean here breaks pagination math.
-    setPageSize(resolvedView.apiView === "pending" ? 20 : 10);
-  }, [resolvedView.apiView]);
+    try {
+      const saved = sessionStorage.getItem(`bgi_leads_pageSize_${view}`);
+      if (saved) {
+        setPageSize(Number(saved));
+      } else {
+        setPageSize(resolvedView.apiView === "pending" ? 20 : 10);
+      }
+    } catch (e) {
+      setPageSize(10);
+    }
+  }, [view, resolvedView.apiView]);
 
   useEffect(() => {
     const fetchDomains = async () => {
@@ -158,16 +436,42 @@ const BGILeads = ({ user }) => {
   }, [user]);
 
   useEffect(() => {
+    const fetchAgentCompanies = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL_PORTAL}/api/master/agent-companies`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        });
+        if (res.ok) {
+          const json = await res.json();
+          setAgentCompanies(json || []);
+        }
+      } catch (err) {
+        console.error("Failed to fetch agent companies", err);
+      }
+    };
+    fetchAgentCompanies();
+  }, []);
+
+  useEffect(() => {
     const fetchUsers = async () => {
       try {
         const domainParam = domain && domain !== 'All'
-          ? `?domain=${encodeURIComponent(domain)}`
+          ? `domain=${encodeURIComponent(domain)}`
           : '';
+        const companyParam = companyFilter !== 'All'
+          ? `${domainParam ? '&' : ''}company_name=${encodeURIComponent(companyFilter)}`
+          : '';
+
+        const sourceParam = sourceType !== 'All'
+          ? `${(domainParam || companyParam) ? '&' : ''}source_type=${encodeURIComponent(sourceType)}`
+          : '';
+
+        const queryStr = (domainParam || companyParam || sourceParam) ? `?${domainParam}${companyParam}${sourceParam}` : '';
         const headers = { Authorization: `Bearer ${localStorage.getItem("token")}` };
 
         const [staffRes, tlRes] = await Promise.all([
-          fetch(`${API_BASE_URL_PORTAL}/api/staff-list${domainParam}`, { headers }),
-          fetch(`${API_BASE_URL_PORTAL}/api/tl-list${domainParam}`, { headers })
+          fetch(`${API_BASE_URL_PORTAL}/api/staff-list${queryStr}`, { headers }),
+          fetch(`${API_BASE_URL_PORTAL}/api/tl-list${queryStr}`, { headers })
         ]);
 
         let combined = [];
@@ -190,11 +494,53 @@ const BGILeads = ({ user }) => {
       }
     };
     fetchUsers();
-  }, [domain, user.id]); // re-fetch whenever the domain filter changes
+  }, [domain, companyFilter, sourceType, user.id]); // re-fetch whenever the domain, company filter or source type changes
 
-  const fetchLeads = async (page = 1, limit = pageSize) => {
+  const fetchLeads = async (pageParam = null, limitParam = null) => {
     setLoading(true);
     try {
+      const currentFilters = {
+        view,
+        domain,
+        sourceType,
+        companyFilter,
+        paymentStatus,
+        assignedTo,
+        todayOnly,
+        drillDate,
+        drillStartDate,
+        drillEndDate,
+        pageSize
+      };
+
+      const isFirstLoad = !prevFiltersRef.current.view;
+      let filterChanged = false;
+      if (!isFirstLoad) {
+        for (const key of Object.keys(currentFilters)) {
+          if (prevFiltersRef.current[key] !== currentFilters[key]) {
+            filterChanged = true;
+            break;
+          }
+        }
+      }
+      prevFiltersRef.current = currentFilters;
+
+      const savedPageKey = `bgi_leads_page_${view}`;
+      const savedLimitKey = `bgi_leads_pageSize_${view}`;
+
+      const savedPage = Number(sessionStorage.getItem(savedPageKey)) || 1;
+      const savedLimit = Number(sessionStorage.getItem(savedLimitKey)) || Number(pageSize) || 10;
+
+      let page = pageParam !== null ? pageParam : savedPage;
+      let limit = limitParam !== null ? limitParam : savedLimit;
+
+      if (filterChanged && pageParam === null) {
+        page = 1;
+      }
+
+      sessionStorage.setItem(savedPageKey, String(page));
+      sessionStorage.setItem(savedLimitKey, String(limit));
+
       const isWaitingView = resolvedView.forcedStatus === "Waiting for Confirmation";
       if (isWaitingView) {
         const params = new URLSearchParams();
@@ -214,6 +560,8 @@ const BGILeads = ({ user }) => {
         if (drillDate) params.set("date", drillDate);
         if (drillStartDate) params.set("startDate", drillStartDate);
         if (drillEndDate) params.set("endDate", drillEndDate);
+        if (companyFilter !== "All") params.set("company_name", companyFilter);
+        if (sourceType !== "All") params.set("source_type", sourceType);
 
         const allRes = await fetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -279,6 +627,7 @@ const BGILeads = ({ user }) => {
           page: safePage,
           totalPages,
         });
+        sessionStorage.setItem(`bgi_leads_page_${view}`, String(safePage));
         return;
       }
 
@@ -300,6 +649,8 @@ const BGILeads = ({ user }) => {
         if (drillDate) params.set("date", drillDate);
         if (drillStartDate) params.set("startDate", drillStartDate);
         if (drillEndDate) params.set("endDate", drillEndDate);
+        if (companyFilter !== "All") params.set("company_name", companyFilter);
+        if (sourceType !== "All") params.set("source_type", sourceType);
 
         const allRes = await fetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -367,6 +718,7 @@ const BGILeads = ({ user }) => {
           page: safePage,
           totalPages,
         });
+        sessionStorage.setItem(`bgi_leads_page_${view}`, String(safePage));
         return;
       }
 
@@ -392,6 +744,8 @@ const BGILeads = ({ user }) => {
       if (drillDate) params.set("date", drillDate);
       if (drillStartDate) params.set("startDate", drillStartDate);
       if (drillEndDate) params.set("endDate", drillEndDate);
+      if (companyFilter !== "All") params.set("company_name", companyFilter);
+      if (sourceType !== "All") params.set("source_type", sourceType);
 
       const res = await fetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -401,12 +755,14 @@ const BGILeads = ({ user }) => {
         return;
       }
       const json = await res.json();
+      const fetchedPage = json.page || page;
       setData({
         leads: json.leads || [],
         total: json.total || 0,
-        page: json.page || page,
+        page: fetchedPage,
         totalPages: json.totalPages || 1,
       });
+      sessionStorage.setItem(`bgi_leads_page_${view}`, String(fetchedPage));
     } finally {
       setLoading(false);
     }
@@ -533,9 +889,9 @@ const BGILeads = ({ user }) => {
     try {
       const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${id}`, {
         method: "DELETE",
-        headers: { 
+        headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("token")}` 
+          Authorization: `Bearer ${localStorage.getItem("token")}`
         },
         body: JSON.stringify({ remarks })
       });
@@ -561,24 +917,24 @@ const BGILeads = ({ user }) => {
 
     const { ids } = deleteModal;
     const tid = toast.loading(`Deleting ${ids.length} record(s)...`);
-    
+
     try {
       const results = await Promise.all(
-        ids.map(id => deleteLeadById(id, { 
-          skipConfirm: true, 
-          suppressRefresh: true, 
-          suppressToast: true, 
-          remarks: deleteRemark 
+        ids.map(id => deleteLeadById(id, {
+          skipConfirm: true,
+          suppressRefresh: true,
+          suppressToast: true,
+          remarks: deleteRemark
         }))
       );
-      
+
       const failed = results.filter(ok => !ok).length;
       if (failed > 0) {
         toast.error(`${failed} record(s) failed to delete`, { id: tid });
       } else {
         toast.success(`${ids.length} record(s) deleted successfully`, { id: tid });
       }
-      
+
       setDeleteModal({ show: false, ids: [], title: "" });
       setDeleteRemark("");
       setSelectedLeadIds([]);
@@ -603,6 +959,50 @@ const BGILeads = ({ user }) => {
       setShowHistoryModal(true);
     } catch {
       toast.error("Failed to load history");
+    }
+  };
+
+  const fetchLeadRemarksHistory = async (leadId, candidateName) => {
+    setLoadingRemarksHistory(true);
+    setRemarksHistoryModal({ show: true, leadId, candidateName });
+    setLeadRemarksList([]);
+    try {
+      const token = localStorage.getItem("token");
+      const headers = { Authorization: `Bearer ${token}` };
+      const [historyRes, messagesRes] = await Promise.all([
+        fetch(`${API_BASE_URL_PORTAL}/api/history/leads/${leadId}`, { headers }),
+        fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/remark-messages`, { headers })
+      ]);
+      let mergedRemarks = [];
+      if (historyRes.ok) {
+        const history = await historyRes.json();
+        const remarkEdits = (history || [])
+          .filter(h => String(h.field_name || "").toLowerCase() === "remarks")
+          .map(h => ({
+            date: h.changed_at || h.created_at,
+            text: h.new_value || "-",
+            author: h.changed_by || "Staff",
+            type: "Edit"
+          }));
+        mergedRemarks = [...mergedRemarks, ...remarkEdits];
+      }
+      if (messagesRes.ok) {
+        const messages = await messagesRes.json();
+        const remarkMsgs = (messages || []).map(m => ({
+          date: m.created_at,
+          text: m.subject ? `[${m.subject}] ${m.description || ""}` : (m.description || "-"),
+          author: m.created_by || "Staff",
+          type: "Message"
+        }));
+        mergedRemarks = [...mergedRemarks, ...remarkMsgs];
+      }
+      mergedRemarks.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      setLeadRemarksList(mergedRemarks);
+    } catch (err) {
+      console.error("Failed to fetch lead remarks history:", err);
+      toast.error("Failed to load remarks history");
+    } finally {
+      setLoadingRemarksHistory(false);
     }
   };
 
@@ -639,9 +1039,9 @@ const BGILeads = ({ user }) => {
   };
 
   useEffect(() => {
-    fetchLeads(1, pageSize);
+    fetchLeads();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedView.apiView, pageSize]);
+  }, [resolvedView.apiView, pageSize, domain, sourceType, companyFilter, paymentStatus, assignedTo, todayOnly, drillDate, drillStartDate, drillEndDate]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -664,6 +1064,14 @@ const BGILeads = ({ user }) => {
       }, 300);
     }
   }, [data.leads, location.state?.focusLeadId]);
+
+  useEffect(() => {
+    const focusLeadCode = location.state?.focusLeadCode;
+    if (focusLeadCode && hasAppliedFocusRef.current !== focusLeadCode) {
+      setSearch(String(focusLeadCode));
+      hasAppliedFocusRef.current = focusLeadCode;
+    }
+  }, [location.state?.focusLeadCode]);
 
   const visibleLeadIds = useMemo(() => data.leads.map((lead) => lead.id), [data.leads]);
   const selectedLeadSet = useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
@@ -691,10 +1099,10 @@ const BGILeads = ({ user }) => {
   const bulkDeleteLeads = async () => {
     if (selectedLeadIds.length === 0) return;
     setDeleteRemark("");
-    setDeleteModal({ 
-      show: true, 
-      ids: selectedLeadIds, 
-      title: `Bulk Delete ${selectedLeadIds.length} enquiries?` 
+    setDeleteModal({
+      show: true,
+      ids: selectedLeadIds,
+      title: `Bulk Delete ${selectedLeadIds.length} enquiries?`
     });
   };
 
@@ -714,6 +1122,24 @@ const BGILeads = ({ user }) => {
       { header: "Date", accessor: (l) => (l.created_at ? new Date(l.created_at).toLocaleDateString("en-GB") : "") },
       { header: "Status", accessor: (l) => l.status || "" },
     ];
+
+    // Report Excel Export to Security Endpoint
+    try {
+      await fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({
+          actionType: "Excel Data Export (BGI Leads Dashboard)",
+          details: `User exported multiple domain leads from BGI Leads Dashboard (${data.leads?.length || 0} leads total).`
+        }),
+      });
+    } catch (err) {
+      console.error("Failed to log export security violation:", err);
+    }
+
     await exportToExcel("bgi-leads.xlsx", columns, data.leads);
   };
 
@@ -752,7 +1178,7 @@ const BGILeads = ({ user }) => {
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
         <h2 className="text-2xl font-black text-slate-800 leading-none">{resolvedView.title}</h2>
         <p className="text-[10px] mt-1 font-bold uppercase tracking-widest text-slate-400">
-          Bluestone Group of Institutions - All Domains
+          {isAgent && user?.company_name ? user.company_name : "Bluestone Group of Institutions"} - All Domains
         </p>
       </div>
 
@@ -766,12 +1192,38 @@ const BGILeads = ({ user }) => {
             className="w-full pl-8 pr-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20"
           />
         </div>
-        <select value={domain} onChange={(e) => setDomain(e.target.value)} className="border border-slate-200 rounded-lg text-sm px-3 py-2">
+
+        <select value={domain} onChange={(e) => setDomain(e.target.value)} className="border border-slate-200 rounded-lg text-sm px-3 py-2 bg-white">
           <option value="All">{['Main Admin', 'MD', 'GM', 'Super Admin'].includes(user?.role) || user?.tier === 'SUPER_ADMIN' ? 'All Domains' : 'All Assigned Domains'}</option>
           {domains.map((d) => (
             <option key={d} value={d}>{d}</option>
           ))}
         </select>
+
+        {isSuperAdmin && (
+          <select
+            value={sourceType}
+            onChange={(e) => {
+              setSourceType(e.target.value);
+              if (e.target.value !== 'Agent') setCompanyFilter('All');
+            }}
+            className="border border-slate-200 rounded-lg text-sm px-3 py-2 bg-white uppercase font-bold"
+          >
+            <option value="All">All Sources</option>
+            <option value="Own">Own</option>
+            <option value="Agent">Agent</option>
+            <option value="Franchise">Franchise</option>
+          </select>
+        )}
+
+        {isSuperAdmin && sourceType === 'Agent' && (
+          <select value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)} className="border border-slate-200 rounded-lg text-sm px-3 py-2 bg-white animate-in fade-in slide-in-from-left-2 duration-300">
+            <option value="All">All Companies</option>
+            {agentCompanies.map(c => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        )}
 
         <select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)} className="border border-slate-200 rounded-lg text-sm px-3 py-2">
           <option value="All">{resolvedView.apiView === "payment" ? "All Enrolled" : "All Payment"}</option>
@@ -877,14 +1329,16 @@ const BGILeads = ({ user }) => {
                 </button>
               </div>
             )}
-            <button
-              type="button"
-              onClick={exportLeadsExcel}
-              className="p-1.5 rounded-lg text-lg font-bold bg-slate-900 text-white hover:bg-slate-800 transition-colors"
-              title="Export Excel"
-            >
-              <BiExport />
-            </button>
+            {(user?.can_export_copy === 1 || user?.can_export_copy === true) && (
+              <button
+                type="button"
+                onClick={exportLeadsExcel}
+                className="p-1.5 rounded-lg text-lg font-bold bg-slate-900 text-white hover:bg-slate-800 transition-colors"
+                title="Export Excel"
+              >
+                <BiExport />
+              </button>
+            )}
             <div className="flex items-center gap-2 text-xs font-bold text-slate-500 uppercase">
               <span>Show</span>
               <select
@@ -917,7 +1371,9 @@ const BGILeads = ({ user }) => {
                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">Phone</th>
                 <SortHeader label="Domain" sortKey="domain" className="border-r border-slate-100 !p-2.5 text-[10px]" />
                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">Category</th>
-                <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">Interest</th>
+                <SortHeader label="Interest" sortKey="interested_in" className="border-r border-slate-100 !p-2.5 text-[10px]" />
+
+                <SortHeader label="Intakes" sortKey="intake" className="border-r border-slate-100 !p-2.5 text-[10px]" />
                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">Remarks</th>
                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">{isStaffTier ? 'Assigned By' : 'Assigned To'}</th>
                 <SortHeader label="Date & Time" sortKey="created_at" className="border-r border-slate-100 !p-2.5 text-[10px]" />
@@ -944,13 +1400,17 @@ const BGILeads = ({ user }) => {
                   <td className="p-2.5 text-[11px] font-medium text-slate-600 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.domain}</td>
                   <td className="p-2.5 text-[11px] font-bold text-slate-700 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.category || "-"}</td>
                   <td className="p-2.5 text-[11px] font-bold text-blue-700 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.interested_in || "-"}</td>
-                  <td 
-                    className="p-2.5 border-r border-slate-50 min-w-[150px] cursor-pointer"
+
+                  <td className="p-2.5 text-[11px] font-bold text-slate-600 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.intake || "-"}</td>
+                  <td
+                    className="p-2.5 border-r border-slate-50 min-w-[150px] cursor-pointer group"
+                    onClick={() => fetchLeadRemarksHistory(lead.id, lead.student_name)}
                   >
-                    <p className="text-[11px] text-slate-600 whitespace-normal break-words leading-tight line-clamp-2 hover:text-blue-600 transition-colors" title={lead.latest_remark_subject || lead.remarks}>
+                    <p className="text-[11px] text-slate-600 whitespace-normal break-words leading-tight line-clamp-2 group-hover:text-blue-600 transition-colors" title="Click to view full remarks history">
                       {lead.latest_remark_subject || lead.remarks || "-"}
                     </p>
                   </td>
+
                   <td className="p-2.5 border-r border-slate-50">
                     {isStaffTier ? (
                       <div className="flex items-center gap-1.5">
@@ -1116,9 +1576,18 @@ const BGILeads = ({ user }) => {
                     })?.categories?.find(c => c.category_name === selectedLead.category)
                       ?.values || []).map(v => (
                         <option key={v.id} value={v.sub_value}>{v.sub_value}</option>
-                    ))}
+                      ))}
                   </select>
                 </div>
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase">Intake</label>
+                <input
+                  className="w-full p-2 border rounded-lg text-sm mb-3"
+                  value={selectedLead.intake || ""}
+                  onChange={(e) => setSelectedLead({ ...selectedLead, intake: e.target.value })}
+                  placeholder="e.g. Sept 2026"
+                />
               </div>
               <div>
                 <label className="text-[10px] font-black text-slate-400 uppercase">Remarks</label>
@@ -1183,9 +1652,417 @@ const BGILeads = ({ user }) => {
         </div>
       )}
 
+      {remarksHistoryModal.show && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[1000] p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[80vh] overflow-hidden flex flex-col shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="p-6 border-b flex justify-between items-center bg-slate-50">
+              <div>
+                <h3 className="font-black text-slate-800 text-lg uppercase tracking-tight">Remarks History</h3>
+                <p className="text-xs text-blue-600 font-bold uppercase tracking-wider">{remarksHistoryModal.candidateName}</p>
+              </div>
+              <button
+                onClick={() => setRemarksHistoryModal({ show: false, leadId: null, candidateName: "" })}
+                className="bg-slate-200 hover:bg-slate-300 p-1.5 rounded-full transition-colors outline-none border-none"
+              >
+                <X size={18} className="text-slate-600" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1">
+              {loadingRemarksHistory ? (
+                <div className="flex flex-col items-center justify-center py-20 space-y-3">
+                  <div className="w-8 h-8 border-4 border-blue-600/30 border-t-blue-600 rounded-full animate-spin"></div>
+                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Loading remarks history...</p>
+                </div>
+              ) : leadRemarksList.length > 0 ? (
+                <div className="border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-slate-50 border-b border-slate-200">
+                      <tr className="text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                        <th className="p-3.5">Date & Time</th>
+                        <th className="p-3.5">Entered By / Send By</th>
+                        <th className="p-3.5">Remark</th>
+                        <th className="p-3.5 text-center">Type</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                      {leadRemarksList.map((r, i) => (
+                        <tr key={i} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="p-3.5 text-[11px] text-slate-500 font-bold whitespace-nowrap leading-tight">
+                            {new Date(r.date).toLocaleString("en-GB", {
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit",
+                              hour12: true
+                            })}
+                          </td>
+                          <td className="p-3.5 text-[11.5px] font-bold text-slate-800 whitespace-nowrap leading-tight">
+                            {r.author}
+                          </td>
+                          <td className="p-3.5 text-[11.5px] whitespace-normal break-words leading-relaxed max-w-xs md:max-w-md">
+                            {r.text}
+                          </td>
+                          <td className="p-3.5 text-center whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                              r.type === "Message"
+                                ? "bg-blue-50 text-blue-600 border border-blue-100"
+                                : "bg-emerald-50 text-emerald-600 border border-emerald-100"
+                            }`}>
+                              {r.type === "Message" ? "Mail Send" : "Update"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="text-center py-16 text-slate-400 space-y-2">
+                  <p className="text-sm font-bold uppercase tracking-wide">No remarks logged yet.</p>
+                  <p className="text-xs text-slate-400">All edits to the lead's remarks or composed email messages will appear here.</p>
+                </div>
+              )}
+            </div>
+            <div className="p-4 bg-slate-50 border-t flex justify-between items-center">
+              <div className="flex gap-2">
+                {(() => {
+                  const lead = data.leads.find(l => l.id === remarksHistoryModal.leadId);
+                  const hasRemarks = lead && lead.remarks && String(lead.remarks).trim();
+                  if (!hasRemarks) {
+                    return (
+                      <button
+                        onClick={() => {
+                          setRemarksText("");
+                          setActiveSubModal('update_remarks');
+                        }}
+                        className="px-4 py-2.5 bg-amber-600 text-white rounded-xl font-bold text-xs hover:bg-amber-700 transition-colors shadow-md shadow-amber-600/10 uppercase tracking-wider flex items-center gap-1.5"
+                      >
+                        <PenTool size={13} /> Add Remarks
+                      </button>
+                    );
+                  }
+                  return null;
+                })()}
+                <button
+                  onClick={() => {
+                    const lead = data.leads.find(l => l.id === remarksHistoryModal.leadId);
+                    if (lead) {
+                      openComposeMail(lead);
+                    }
+                  }}
+                  className="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-bold text-xs hover:bg-blue-700 transition-colors shadow-md shadow-blue-600/10 uppercase tracking-wider flex items-center gap-1.5"
+                >
+                  <Mail size={13} /> Compose Message
+                </button>
+              </div>
+              <button
+                onClick={() => setRemarksHistoryModal({ show: false, leadId: null, candidateName: "" })}
+                className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-xs text-slate-600 hover:bg-slate-50 transition-colors shadow-sm uppercase tracking-wider"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+
+          {/* FLOATING SUB-MODAL: UPDATE REMARKS */}
+          {activeSubModal === 'update_remarks' && (() => {
+            const lead = data.leads.find(l => l.id === remarksHistoryModal.leadId);
+            return (
+              <div className="fixed inset-0 bg-black/50 z-[1100] flex items-center justify-center p-4 backdrop-blur-[2px]">
+                <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200">
+                  <div className="p-5 border-b flex justify-between items-center bg-slate-50">
+                    <div>
+                      <h4 className="font-black text-slate-800 text-sm uppercase tracking-tight font-black uppercase">Update Manual Remarks</h4>
+                      <p className="text-[10px] text-amber-600 font-bold uppercase tracking-wider">{remarksHistoryModal.candidateName}</p>
+                    </div>
+                    <button 
+                      onClick={() => setActiveSubModal(null)} 
+                      className="bg-slate-200 hover:bg-slate-300 p-1 rounded-full transition-colors"
+                    >
+                      <X size={16} className="text-slate-600" />
+                    </button>
+                  </div>
+                  <div className="p-5 space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Remarks Content</label>
+                      <textarea
+                        value={remarksText}
+                        onChange={(e) => setRemarksText(e.target.value)}
+                        className="w-full min-h-[120px] p-3 text-xs border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all font-semibold leading-relaxed bg-slate-50/50"
+                        placeholder="Type your manual update remarks..."
+                      />
+                    </div>
+                  </div>
+                  <div className="p-4 bg-slate-50 border-t flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubModal(null)}
+                      className="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-lg transition-all uppercase tracking-wider"
+                      disabled={isSavingSubModal}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateRemarksSubmit(lead.id)}
+                      className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-xs shadow-md transition-all uppercase tracking-wider"
+                      disabled={isSavingSubModal}
+                    >
+                      {isSavingSubModal ? "Saving..." : "Save Remarks"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* FLOATING SUB-MODAL: COMPOSE MAIL */}
+          {activeSubModal === 'compose_mail' && (() => {
+            const lead = data.leads.find(l => l.id === remarksHistoryModal.leadId);
+            if (!lead) return null;
+            return (
+              <div className="fixed inset-0 bg-black/50 z-[1100] flex items-center justify-center p-4 backdrop-blur-[2px]">
+                <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]">
+                  <div className="p-5 border-b flex justify-between items-center bg-slate-50 shrink-0">
+                    <div>
+                      <h4 className="font-black text-slate-800 text-sm uppercase tracking-tight">Compose & Send Email</h4>
+                      <p className="text-[10px] text-blue-600 font-bold uppercase tracking-wider">{remarksHistoryModal.candidateName}</p>
+                    </div>
+                    <button 
+                      onClick={() => setActiveSubModal(null)} 
+                      className="bg-slate-200 hover:bg-slate-300 p-1 rounded-full transition-colors"
+                    >
+                      <X size={16} className="text-slate-600" />
+                    </button>
+                  </div>
+                  
+                  <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs font-semibold">
+                    {loadingComposerData ? (
+                      <div className="flex flex-col items-center justify-center py-20 space-y-3">
+                        <div className="w-6 h-6 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin"></div>
+                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Loading recipient info...</p>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-[8px] font-black text-slate-400 uppercase">Ref ID</label>
+                            <input value={lead.lead_code || `#${lead.id}`} disabled className="w-full border border-slate-200 rounded-lg px-3 py-1.5 bg-slate-100 text-slate-500 font-bold text-xs" />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[8px] font-black text-slate-400 uppercase">Subject</label>
+                            <input
+                              value={composerDraft.subject}
+                              onChange={(e) => setComposerDraft((prev) => ({ ...prev, subject: e.target.value }))}
+                              className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs outline-none focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all font-semibold"
+                              placeholder="Enter subject..."
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => setComposerDraft(prev => ({ ...prev, includeCandidateBCC: !prev.includeCandidateBCC }))}
+                            className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors ${composerDraft.includeCandidateBCC ? "bg-blue-500" : "bg-slate-200"}`}
+                          >
+                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${composerDraft.includeCandidateBCC ? "translate-x-5" : "translate-x-1"}`} />
+                          </button>
+                          <div className="flex flex-col text-[10px]">
+                            <span className="font-black uppercase text-slate-700">BCC Candidate</span>
+                            <span className="text-[9px] font-bold text-slate-400 lowercase">{lead.email || "No email available"}</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[8px] font-black text-slate-400 uppercase">Description</label>
+                          <textarea
+                            value={composerDraft.description}
+                            onChange={(e) => setComposerDraft((prev) => ({ ...prev, description: e.target.value }))}
+                            className="w-full min-h-[100px] border border-slate-200 rounded-lg p-2.5 text-xs outline-none focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all font-semibold animate-none"
+                            placeholder="Write message details..."
+                          />
+                        </div>
+
+                        <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                          <label className="text-[8px] font-black text-slate-400 uppercase block mb-1">File Attachment (PDF/Image)</label>
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            onChange={(e) => {
+                              const file = e.target.files[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                setComposerDraft((prev) => ({
+                                  ...prev,
+                                  attachment: reader.result,
+                                  attachmentName: file.name,
+                                  attachmentType: file.type
+                                }));
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                            className="text-[10px] w-full"
+                          />
+                          {composerDraft.attachment && (
+                            <p className="text-[8px] text-emerald-600 mt-1 font-black uppercase tracking-wider bg-emerald-50 px-2 py-0.5 rounded inline-block">
+                              ✓ Attached: {composerDraft.attachmentName}
+                            </p>
+                          )}
+                        </div>
+
+                        {!isAgent && (
+                          <div className="border border-slate-200 rounded-xl bg-white overflow-hidden shadow-sm">
+                            <p className="bg-rose-50 p-2 text-[9px] font-black text-rose-600 uppercase tracking-widest border-b border-rose-100 flex items-center gap-1.5">
+                              <Mail size={10} /> Recipient List (Auto-includes CCs)
+                            </p>
+                            <div className="p-3 space-y-3 max-h-[180px] overflow-y-auto custom-scrollbar">
+                              {/* Managed System Emails */}
+                              {composerSystemEmails.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-wider ml-1">System CC Recipients</p>
+                                  <div className="grid grid-cols-1 gap-1">
+                                    {composerSystemEmails.map(email => (
+                                      <button
+                                        key={email.id}
+                                        type="button"
+                                        onClick={() => toggleSystemRecipient(email.id)}
+                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${
+                                          (composerDraft.systemRecipientIds || []).includes(email.id)
+                                            ? "bg-blue-50 border-blue-200 text-blue-800"
+                                            : "bg-white border-slate-100 hover:border-slate-200"
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-2 text-left">
+                                          <span className="text-[9px] font-black uppercase">{email.label || "System"}</span>
+                                          <span className="text-[8px] font-bold text-slate-400 lowercase">({email.email_address})</span>
+                                        </div>
+                                        {(composerDraft.systemRecipientIds || []).includes(email.id) ? (
+                                          <CheckCircle2 size={12} className="text-blue-500" />
+                                        ) : (
+                                          <div className="w-3 h-3 rounded-full border border-slate-300" />
+                                        )}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Agent Specific Emails */}
+                              {composerAgentEmails.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <p className="text-[8px] font-black text-orange-400 uppercase tracking-wider ml-1">Company CC Recipients</p>
+                                  <div className="grid grid-cols-1 gap-1">
+                                    {composerAgentEmails.map(email => (
+                                      <button
+                                        key={email.id}
+                                        type="button"
+                                        onClick={() => toggleAgentRecipient(email.id)}
+                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${
+                                          (composerDraft.agentRecipientIds || []).includes(email.id)
+                                            ? "bg-orange-50 border-orange-200 text-orange-800"
+                                            : "bg-white border-slate-100 hover:border-slate-200"
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-2 text-left">
+                                          <span className="text-[9px] font-black uppercase">Agent Contact</span>
+                                          <span className="text-[8px] font-bold text-slate-400 lowercase">({email.email})</span>
+                                        </div>
+                                        {(composerDraft.agentRecipientIds || []).includes(email.id) ? (
+                                          <CheckCircle2 size={12} className="text-orange-500" />
+                                        ) : (
+                                          <div className="w-3 h-3 rounded-full border border-slate-300" />
+                                        )}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* CC Selection list (Staff) */}
+                              {composerStaff.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <p className="text-[8px] font-black text-emerald-500 uppercase tracking-wider ml-1">Domain Staff CC Recipients</p>
+                                  <div className="grid grid-cols-1 gap-1">
+                                    {composerStaff.map(s => (
+                                      <button
+                                        key={s.id}
+                                        type="button"
+                                        onClick={() => toggleRecipient(s.id)}
+                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${
+                                          composerDraft.recipientUserIds.includes(Number(s.id))
+                                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                            : "bg-white border-slate-100 hover:border-slate-200"
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-2 text-left">
+                                          <span className="text-[9px] font-black uppercase">{s.name}</span>
+                                          <span className="text-[8px] font-bold text-slate-400 lowercase">({s.email || "-"} • {s.role})</span>
+                                        </div>
+                                        {composerDraft.recipientUserIds.includes(Number(s.id)) ? (
+                                          <CheckCircle2 size={12} className="text-emerald-500" />
+                                        ) : (
+                                          <div className="w-3 h-3 rounded-full border border-slate-300" />
+                                        )}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-1">
+                          <label className="text-[8px] font-black text-slate-400 uppercase block mb-1">Primary Recipient Select (Main 'To' Address)</label>
+                          <select
+                            className="w-full p-2 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 bg-slate-50 outline-none transition-all cursor-pointer"
+                            value={composerDraft.primarySystemEmailId}
+                            onChange={(e) => setComposerDraft(prev => ({ ...prev, primarySystemEmailId: e.target.value }))}
+                          >
+                            <option value="">{isAgent ? "Default Company Recipient" : "Default (bluestoneocs@gmail.com)"}</option>
+                            {composerSystemEmails.map(m => (
+                              <option key={`sys-${m.id}`} value={m.id}>{m.label} ({m.email})</option>
+                            ))}
+                          </select>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  
+                  <div className="p-4 bg-slate-50 border-t flex shrink-0 gap-2 justify-end animate-none">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubModal(null)}
+                      className="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-lg transition-all uppercase tracking-wider"
+                      disabled={isSavingSubModal}
+                    >
+                      Cancel
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleComposerSendMail(lead, true)}
+                      className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs shadow-md transition-all uppercase tracking-wider"
+                      disabled={isSavingSubModal || loadingComposerData}
+                    >
+                      Save & Send Mail
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
       {deleteModal.show && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[1000] p-4 backdrop-blur-sm">
-          <motion.div 
+          <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             className="bg-white rounded-[2rem] max-w-md w-full shadow-2xl overflow-hidden border border-slate-100"
@@ -1205,7 +2082,7 @@ const BGILeads = ({ user }) => {
             <div className="p-8 pt-4 space-y-6">
               <div className="space-y-2">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Deletion Remarks</label>
-                <textarea 
+                <textarea
                   value={deleteRemark}
                   onChange={(e) => setDeleteRemark(e.target.value)}
                   placeholder="Why is this record being deleted? (e.g., Duplicate, Junk, Not Interested...)"

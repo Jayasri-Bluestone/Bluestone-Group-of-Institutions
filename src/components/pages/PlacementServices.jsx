@@ -10,6 +10,7 @@ import {
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
 import { API_BASE_URL } from '../../apiConfig';
+import SEO from '../SEO';
 
 export function PlacementServices() {
   const navigate = useNavigate();
@@ -72,6 +73,10 @@ export function PlacementServices() {
 
   return (
     <div className="min-h-screen bg-white text-slate-900">
+      <SEO 
+        title="Placement Services" 
+        description="Connecting talented professionals with leading companies worldwide. Personalized placement solutions and career guidance for your dream job."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-12 overflow-hidden bg-gradient-to-b from-slate-50 to-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">

@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MoreHorizontal, Sparkles, Layers, Zap, CheckCircle2, Globe2, ShieldCheck, Headphones } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
+import SEO from '../SEO';
 
 export function OtherServices() { // Removed { onBack } from props
   // 2. Initialize the hook
@@ -26,6 +27,10 @@ export function OtherServices() { // Removed { onBack } from props
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO 
+        title="Other Services" 
+        description="Explore our range of professional services including consulting, digital solutions, innovation labs, and global logistics tailored to your business needs."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-12 overflow-hidden">
         <motion.div

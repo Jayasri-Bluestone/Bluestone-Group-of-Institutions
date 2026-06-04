@@ -76,7 +76,7 @@ const ExcelImportModal = ({ isOpen, onClose, user, domains, onSuccess }) => {
       return "STAFF";
     };
     const isStaff = getTier(user) === "STAFF";
-
+    
     const validLeads = data.filter(l => l.isValid).map(l => {
       return {
         ...l,
@@ -84,7 +84,9 @@ const ExcelImportModal = ({ isOpen, onClose, user, domains, onSuccess }) => {
         assigned_to: isStaff ? user.id : null,
         assigned_to_name: isStaff ? user.name : null,
         assigned_by: user.id,
-        assigned_by_name: user.name
+        assigned_by_name: user.name,
+        company_name: user.company_name || null,
+        source_type: (user.user_type === 'AGENT' || String(user.role || '').toLowerCase().includes('agent')) ? 'Agent' : (user.user_type === 'FRANCHISE') ? 'Franchise' : 'Own'
       };
     });
 

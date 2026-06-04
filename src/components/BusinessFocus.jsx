@@ -20,12 +20,12 @@ export function BusinessFocus({ onNavigate }) {
         finalData.forEach(item => {
           // Normalizing the alt_text to lowercase to match our object keys
           const key = item.alt_text?.trim().toLowerCase();
-          
+
           if (key) {
             // FIX: If it's Base64 (starts with data:), use it directly. 
             // If it's a file path, append the API_BASE_URL.
-            mappedImages[key] = item.url.startsWith('data:') 
-              ? item.url 
+            mappedImages[key] = item.url.startsWith('data:')
+              ? item.url
               : `${API_BASE_URL}/${item.url}`;
           }
         });

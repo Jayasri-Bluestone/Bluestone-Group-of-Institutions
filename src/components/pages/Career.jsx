@@ -9,6 +9,7 @@ import {
 import toast from 'react-hot-toast';
 import { API_BASE_URL } from '../../apiConfig';
 import { Button } from '../ui/button';
+import SEO from '../SEO';
 
 export function CareersPage({ jobs = [] }) {
   const [viewMode, setViewMode] = useState('grid');
@@ -81,6 +82,10 @@ export function CareersPage({ jobs = [] }) {
 
   return (
     <div className="pt-32 pb-20 bg-gray-50 min-h-screen font-sans">
+      <SEO 
+        title="Careers" 
+        description="Join the team of innovators at Bluestone Group of Institutions. Explore current job openings and start your career journey with a leading business conglomerate."
+      />
 
       <div className="max-w-7xl mx-auto px-6">
         <div className="text-center mb-12">

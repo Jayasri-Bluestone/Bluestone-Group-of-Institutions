@@ -249,6 +249,24 @@ const UserEfficiency = ({ user }) => {
       { header: 'Total Usage (Minutes)', accessor: 'totalMinutes' },
       { header: 'Status', accessor: (u) => getUserStatus(u.last_active_at, u.iactive, u.secondsAgo).isOnline ? 'ONLINE' : 'OFFLINE' }
     ];
+
+    // Report Excel Export to Security Endpoint
+    try {
+      await fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({
+          actionType: "Excel Data Export (Staff Efficiency Directory)",
+          details: `User exported Staff Efficiency Directory listing (${sortedUserTotals?.length || 0} users total).`
+        }),
+      });
+    } catch (err) {
+      console.error("Failed to log export security violation:", err);
+    }
+
     await exportToExcel(filename, columns, sortedUserTotals);
   };
 
@@ -265,6 +283,24 @@ const UserEfficiency = ({ user }) => {
       if (res.ok) {
         const json = await res.json();
         const aoa = formatOverallReport(json);
+
+        // Report Excel Export to Security Endpoint
+        try {
+          await fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${localStorage.getItem("token")}`,
+            },
+            body: JSON.stringify({
+              actionType: "Excel Data Export (Overall Detailed Efficiency)",
+              details: `User exported Overall Detailed Efficiency Report from '${sDate}' to '${eDate}'.`
+            }),
+          });
+        } catch (err) {
+          console.error("Failed to log export security violation:", err);
+        }
+
         await downloadExcelAOA(aoa, `Overall_Efficiency_Detailed_${sDate}_to_${eDate}.xlsx`);
         toast.success("Detailed report generated");
       } else {
@@ -292,6 +328,24 @@ const UserEfficiency = ({ user }) => {
       if (res.ok) {
         const json = await res.json();
         const aoa = formatIndividualReport(selectedUser, json);
+
+        // Report Excel Export to Security Endpoint
+        try {
+          await fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${localStorage.getItem("token")}`,
+            },
+            body: JSON.stringify({
+              actionType: "Excel Data Export (Individual Efficiency Audit)",
+              details: `User exported Individual Efficiency Audit for '${selectedUser.name}' from '${sDate}' to '${eDate}'.`
+            }),
+          });
+        } catch (err) {
+          console.error("Failed to log export security violation:", err);
+        }
+
         await downloadExcelAOA(aoa, `${selectedUser.name}_Detailed_Audit_${sDate}_to_${eDate}.xlsx`);
         toast.success("Individual audit generated");
       } else {
@@ -607,14 +661,16 @@ const UserEfficiency = ({ user }) => {
                           </h3>
                           <p className="text-slate-500 text-[10px] font-bold mt-1 uppercase tracking-widest ml-4">Consolidated team-wide productivity index</p>
                         </div>
-                        <button
-                          onClick={handleExportDetailedOverall}
-                          className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm flex items-center gap-2 border border-emerald-100"
-                          title="Download Overall Detailed Report (Date-wise/User-wise Matrix)"
-                        >
-                          <FileDown size={18} />
-                          <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Detailed Report</span>
-                        </button>
+                        {(user?.can_export_copy === 1 || user?.can_export_copy === true) && (
+                          <button
+                            onClick={handleExportDetailedOverall}
+                            className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm flex items-center gap-2 border border-emerald-100"
+                            title="Download Overall Detailed Report (Date-wise/User-wise Matrix)"
+                          >
+                            <FileDown size={18} />
+                            <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Detailed Report</span>
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-6 bg-slate-50/80 px-6 py-3 rounded-2xl border border-slate-100 shadow-inner">
@@ -683,14 +739,16 @@ const UserEfficiency = ({ user }) => {
                         </h3>
                         <p className="text-slate-500 text-[10px] font-bold mt-1 uppercase tracking-widest ml-4">Detailed breakdown of individual time contributions</p>
                       </div>
-                      <button
-                        onClick={handleExportDirectory}
-                        className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-sm flex items-center gap-2"
-                        title="Export Full Directory"
-                      >
-                        <FileDown size={18} />
-                        <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Export</span>
-                      </button>
+                      {(user?.can_export_copy === 1 || user?.can_export_copy === true) && (
+                        <button
+                          onClick={handleExportDirectory}
+                          className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-sm flex items-center gap-2"
+                          title="Export Full Directory"
+                        >
+                          <FileDown size={18} />
+                          <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Export</span>
+                        </button>
+                      )}
                     </div>
                     <button
                       onClick={() => setShowPersonnelTable(false)}
@@ -833,14 +891,16 @@ const UserEfficiency = ({ user }) => {
                     {timeRange === 'day' ? '60-second resolution activity monitoring' : `${timeRange.toUpperCase()} productivity breakdown`}
                   </p>
                 </div>
-                <button
-                  onClick={handleExportDetailedIndividual}
-                  className="p-3 bg-amber-50 text-amber-600 rounded-xl hover:bg-amber-600 hover:text-white transition-all shadow-sm flex items-center gap-2 border border-amber-100"
-                  title="Export Detailed Audit Report"
-                >
-                  <FileDown size={20} />
-                  <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Detailed Audit</span>
-                </button>
+                {(user?.can_export_copy === 1 || user?.can_export_copy === true) && (
+                  <button
+                    onClick={handleExportDetailedIndividual}
+                    className="p-3 bg-amber-50 text-amber-600 rounded-xl hover:bg-amber-600 hover:text-white transition-all shadow-sm flex items-center gap-2 border border-amber-100"
+                    title="Export Detailed Audit Report"
+                  >
+                    <FileDown size={20} />
+                    <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Detailed Audit</span>
+                  </button>
+                )}
               </div>
               <div className="flex items-center gap-3 bg-slate-50 px-4 py-2 rounded-xl border border-slate-200 mt-4 sm:mt-0">
                 <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />

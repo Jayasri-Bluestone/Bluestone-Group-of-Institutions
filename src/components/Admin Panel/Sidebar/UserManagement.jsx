@@ -13,13 +13,14 @@ import { exportToExcel } from "../../../utils/exportExcel";
 import { formatToLocalDateTime } from "../../../utils/timeUtils";
 import { RiDeleteBin4Fill } from "react-icons/ri";
 import { BiExport } from "react-icons/bi";
-
+import StaffPersonalDetailsModal from "./StaffPersonalDetailsModal";
 
 const getUserTier = (u) => {
   if (u?.tier) return u.tier;
   const r = String(u?.role || "").trim();
   if (["Main Admin", "MD", "GM", "Super Admin"].includes(r)) return "SUPER_ADMIN";
-  if (["TL", "Coordinator", "Head", "Admin"].includes(r)) return "ADMIN";
+  if (["TL", "Coordinator", "Head", "Admin", "Agent Admin", "Franchise"].includes(r)) return "ADMIN";
+  if (["Staff", "Agent Staff"].includes(r)) return "STAFF";
   return "STAFF";
 };
 
@@ -40,12 +41,22 @@ const UserManagement = ({ user }) => {
   const [selectedUserIds, setSelectedUserIds] = useState([]);
   const [sortBy, setSortBy] = useState("name");
   const [sortOrder, setSortOrder] = useState("asc");
+  const [companyFilter, setCompanyFilter] = useState('all');
+  const [agentCompanies, setAgentCompanies] = useState([]);
+
+  // TAB STATE
+  const [activeTab, setActiveTab] = useState(user.user_type || "CORE");
 
   const [editFormData, setEditFormData] = useState({});
   const editRowRef = useRef(null);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [userHistory, setUserHistory] = useState([]);
   const [historyUserName, setHistoryUserName] = useState("");
+  
+  // PERSONAL DETAILS MODAL STATE
+  const [showPersonalDetailsModal, setShowPersonalDetailsModal] = useState(false);
+  const [selectedStaffForDetails, setSelectedStaffForDetails] = useState({ id: null, name: "" });
+
   const [formData, setFormData] = useState({
     employee_id: "",
     name: "",
@@ -53,7 +64,9 @@ const UserManagement = ({ user }) => {
     phone: "",
     domain: "",
     tier: "STAFF",
-    role: "Staff",
+    user_type: user.user_type || "CORE",
+    company_name: (user.user_type && user.user_type !== "CORE") ? user.company_name : "",
+    role: (user.user_type === 'AGENT') ? 'Agent Staff' : (user.user_type === 'FRANCHISE' ? 'Franchise' : 'Staff'),
     designation: "",
     password: "",
   });
@@ -72,6 +85,12 @@ const UserManagement = ({ user }) => {
       if (staffRes.ok) setStaff(await staffRes.json());
       if (domainRes.ok) setDynamicDomains(await domainRes.json());
       if (hierarchyRes.ok) setRoleHierarchy(await hierarchyRes.json());
+      
+      // Fetch Companies for Super Admin
+      if (getUserTier(user) === 'SUPER_ADMIN') {
+        const compRes = await fetch(`${API_BASE_URL_PORTAL}/api/master/agent-companies`, { headers });
+        if (compRes.ok) setAgentCompanies(await compRes.json());
+      }
     } catch {
       toast.error("Connection failed");
     } finally {
@@ -87,6 +106,10 @@ const UserManagement = ({ user }) => {
     return () => clearInterval(timer);
   }, [fetchData]);
  
+  const isSuperAdmin = getUserTier(user) === 'SUPER_ADMIN';
+  const isAdminTier = getUserTier(user) === 'ADMIN' || isSuperAdmin;
+  const isStaffUser = getUserTier(user) === 'STAFF';
+
   // --- LOGIC: PERMISSIONS & DOMAIN FILTERING ---
 
   const hasDomainOverlap = useCallback((adminDomainStr, targetDomainStr) => {
@@ -107,7 +130,18 @@ const UserManagement = ({ user }) => {
     const targetDomains = tdStr.split(',').map(d => d.trim().toLowerCase());
 
     return targetDomains.some(td => adminDomains.includes(td));
-  }, [user, getUserTier]);
+  }, [user]);
+
+  const tabs = useMemo(() => {
+    return [
+      { id: 'CORE', label: 'Core Login', icon: ShieldCheck },
+      { id: 'AGENT', label: 'Agent Login', icon: UserPlus },
+      { id: 'FRANCHISE', label: 'Franchise Login', icon: RefreshCcw }
+    ].filter(tab => {
+      if (isSuperAdmin) return true;
+      return tab.id === (user.user_type || 'CORE');
+    });
+  }, [isSuperAdmin, user.user_type]);
 
   const accessibleDomains = useMemo(() => {
     const adminTier = getUserTier(user);
@@ -138,8 +172,15 @@ const UserManagement = ({ user }) => {
       (statusFilter === "inactive" && Number(u.is_active) === 0)
     ) &&
     (
+      companyFilter === 'all' || u.company_name === companyFilter
+    ) &&
+    (
+      (u.user_type === activeTab) || (!u.user_type && activeTab === 'CORE')
+    ) &&
+    (
       getUserTier(user) === 'SUPER_ADMIN' || 
-      (getUserTier(u) === 'STAFF' && hasDomainOverlap(user?.domain, u.domain))
+      ((user.user_type || 'CORE') !== 'CORE' && u.company_name === user.company_name) ||
+      ((user.user_type || 'CORE') === 'CORE' && getUserTier(u) === 'STAFF' && hasDomainOverlap(user?.domain, u.domain))
     )
   ).sort((a, b) => {
     const aVal = a[sortBy] || "";
@@ -247,6 +288,10 @@ const UserManagement = ({ user }) => {
 
   const handleAddUser = async (e) => {
     e.preventDefault();
+    if (user?.can_edit === 0) {
+      toast.error("Security Restriction: You do not have permission to add or edit users.");
+      return;
+    }
     const error = validate(formData, true);
     if (error) return toast.error(error);
     const confirmed = await confirmToast(`Create account for ${formData.name}?`, "Create");
@@ -285,6 +330,10 @@ const UserManagement = ({ user }) => {
   };
 
   const deleteUserById = async (id, options = {}) => {
+    if (user?.can_edit === 0) {
+      toast.error("Security Restriction: You do not have permission to delete users.");
+      return false;
+    }
     const { skipConfirm = false, suppressRefresh = false, suppressToast = false } = options;
     if (!skipConfirm) {
       const confirmed = await confirmToast("Delete this staff account?", "Delete");
@@ -313,6 +362,10 @@ const UserManagement = ({ user }) => {
   };
 
   const bulkDeleteUsers = async () => {
+    if (user?.can_edit === 0) {
+      toast.error("Security Restriction: You do not have permission to delete users.");
+      return;
+    }
     if (selectedUserIds.length === 0) return;
     const confirmed = await confirmToast(
       `Delete ${selectedUserIds.length} staff account(s)?`,
@@ -348,14 +401,36 @@ const UserManagement = ({ user }) => {
       { header: "Phone", accessor: (u) => u.phone || "" },
       { header: "Status", accessor: (u) => (Number(u.is_active) === 1 ? "Active" : "Inactive") },
     ];
+
+    // Report Excel Export to Security Endpoint
+    try {
+      await fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({
+          actionType: "Excel Data Export (Staff Directory List)",
+          details: `User exported Complete Staff Directory listing (${currentItems?.length || 0} accounts total).`
+        }),
+      });
+    } catch (err) {
+      console.error("Failed to log export security violation:", err);
+    }
+
     await exportToExcel("staff-directory.xlsx", columns, currentItems);
   };
 
-  const handleToggleStatus = async (user) => {
-    const nextStatus = Number(user.is_active) === 1 ? 0 : 1;
+  const handleToggleStatus = async (userMember) => {
+    if (user?.can_edit === 0) {
+      toast.error("Security Restriction: You do not have permission to edit user status.");
+      return;
+    }
+    const nextStatus = Number(userMember.is_active) === 1 ? 0 : 1;
     const nextStatusLabel = nextStatus === 1 ? "Active" : "Inactive";
     const confirmed = await confirmToast(
-      `Set ${user.name} as ${nextStatusLabel}?`,
+      `Set ${userMember.name} as ${nextStatusLabel}?`,
       "Confirm"
     );
     if (!confirmed) return;
@@ -363,7 +438,7 @@ const UserManagement = ({ user }) => {
     const actionLabel = nextStatus === 1 ? "Activating" : "Deactivating";
     const loadToast = toast.loading(`${actionLabel} user...`);
     try {
-      const res = await fetch(`${API_BASE_URL_PORTAL}/api/staff/${user.id}/status`, {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/staff/${userMember.id}/status`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -383,7 +458,105 @@ const UserManagement = ({ user }) => {
     }
   };
 
+  const handleToggleExportCopy = async (member) => {
+    const nextStatus = Number(member.can_export_copy) === 1 ? 0 : 1;
+    const nextStatusLabel = nextStatus === 1 ? "Enabled" : "Disabled";
+    const confirmed = await confirmToast(
+      `Set Copy & Export permission as ${nextStatusLabel} for ${member.name}?`,
+      "Confirm"
+    );
+    if (!confirmed) return;
+
+    const loadToast = toast.loading("Updating security permission...");
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/staff/${member.id}/export-copy`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({ can_export_copy: nextStatus }),
+      });
+      if (res.ok) {
+        toast.success(`Permission ${nextStatus === 1 ? "granted" : "revoked"} successfully!`, { id: loadToast });
+        fetchData();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.msg || "Failed to update permission", { id: loadToast });
+      }
+    } catch {
+      toast.error("Network error, permission update failed", { id: loadToast });
+    }
+  };
+
+  const handleToggleEditPermission = async (member) => {
+    const currentVal = member.can_edit !== undefined ? member.can_edit : 1;
+    const nextStatus = Number(currentVal) === 1 ? 0 : 1;
+    const nextStatusLabel = nextStatus === 1 ? "Enabled" : "Disabled";
+    const confirmed = await confirmToast(
+      `Set Edit permission as ${nextStatusLabel} for ${member.name}?`,
+      "Confirm"
+    );
+    if (!confirmed) return;
+
+    const loadToast = toast.loading("Updating security permission...");
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/staff/${member.id}/edit-permission`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({ can_edit: nextStatus }),
+      });
+      if (res.ok) {
+        toast.success(`Permission ${nextStatus === 1 ? "granted" : "revoked"} successfully!`, { id: loadToast });
+        fetchData();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.msg || "Failed to update permission", { id: loadToast });
+      }
+    } catch {
+      toast.error("Network error, permission update failed", { id: loadToast });
+    }
+  };
+
+  const handleToggleCountryMenu = async (member) => {
+    const nextStatus = Number(member.show_country_menu) === 1 ? 0 : 1;
+    const nextStatusLabel = nextStatus === 1 ? "Enabled" : "Disabled";
+    const confirmed = await confirmToast(
+      `Set Country Details Sidebar permission as ${nextStatusLabel} for ${member.name}?`,
+      "Confirm"
+    );
+    if (!confirmed) return;
+
+    const loadToast = toast.loading("Updating sidebar permission...");
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/staff/${member.id}/country-menu`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({ show_country_menu: nextStatus }),
+      });
+      if (res.ok) {
+        toast.success(`Permission ${nextStatus === 1 ? "granted" : "revoked"} successfully!`, { id: loadToast });
+        fetchData();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.msg || "Failed to update permission", { id: loadToast });
+      }
+    } catch {
+      toast.error("Network error, permission update failed", { id: loadToast });
+    }
+  };
+
   const handleSaveEdit = async (id) => {
+    if (user?.can_edit === 0) {
+      toast.error("Security Restriction: You do not have permission to add or edit users.");
+      return;
+    }
     const error = validate(editFormData);
     if (error) return toast.error(error);
     const confirmed = await confirmToast(`Update account for ${editFormData.name}?`, "Update");
@@ -479,13 +652,48 @@ const UserManagement = ({ user }) => {
 
     <div className=" min-h-screen space-y-8">
 
+      {/* USER TYPE TABS */}
+      {(isSuperAdmin || tabs.length > 1) && (
+        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl w-fit border border-slate-200">
+          {tabs.map(tab => {
+            const count = staff.filter(u => (u.user_type === tab.id) || (!u.user_type && tab.id === 'CORE')).length;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setFormData(prev => ({
+                    ...prev,
+                    user_type: tab.id,
+                    role: tab.id === 'AGENT' ? 'Agent Admin' : tab.id === 'FRANCHISE' ? 'Franchise' : 'Staff',
+                    tier: tab.id === 'CORE' ? 'STAFF' : 'ADMIN'
+                  }));
+                }}
+                className={`
+                  flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all
+                  ${activeTab === tab.id 
+                    ? 'bg-white text-blue-600 shadow-sm border border-slate-200' 
+                    : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'}
+                `}
+              >
+                <tab.icon size={16} />
+                {tab.label}
+                <span className={`ml-1 px-1.5 py-0.5 rounded-md text-[10px] ${activeTab === tab.id ? 'bg-blue-50 text-blue-600' : 'bg-slate-200 text-slate-500'}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* STAFF ONBOARDING */}
       <div className="bg-white p-8 rounded-3xl shadow-md border border-slate-200">
 
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-lg font-black text-slate-800 uppercase flex items-center gap-2">
             <UserPlus size={20} className="text-blue-600" />
-            Staff Onboarding
+            {activeTab === 'CORE' ? 'Staff Onboarding' : activeTab === 'AGENT' ? 'Agent Registration' : 'Franchise Registration'}
           </h2>
 
           <span className="text-xs text-slate-400 font-semibold">
@@ -495,11 +703,11 @@ const UserManagement = ({ user }) => {
 
         <form
           onSubmit={handleAddUser}
-          className="grid grid-cols-1 md:grid-cols-3 gap-4"
+          className="grid grid-cols-1 md:grid-cols-4 gap-4"
         >
 
           {/* DOMAIN SELECT */}
-          <div className="md:col-span-3 space-y-2">
+          <div className="md:col-span-4 space-y-2">
             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
               Assign Domains <span className="text-red-500">*</span>
             </label>
@@ -529,6 +737,25 @@ const UserManagement = ({ user }) => {
 
             </div>
           </div>
+
+          {/* COMPANY NAME (FOR AGENT) */}
+          {(activeTab === 'AGENT') && (
+            <div className="flex flex-col gap-1">
+              <label className="text-[10px] font-bold uppercase text-slate-400">
+                Company Name <span className="text-red-500">*</span>
+              </label>
+              <input
+                className="p-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none disabled:bg-slate-50 disabled:text-slate-500"
+                placeholder="Enter company name"
+                required
+                disabled={(user.user_type || 'CORE') !== 'CORE'}
+                value={formData.company_name}
+                onChange={(e) =>
+                  setFormData({ ...formData, company_name: e.target.value })
+                }
+              />
+            </div>
+          )}
           {/* NAME */}
           <div className="flex flex-col gap-1">
             <label className="text-[10px] font-bold uppercase text-slate-400">
@@ -618,12 +845,20 @@ const UserManagement = ({ user }) => {
                 setFormData({ ...formData, role: e.target.value })
               }
             >
-              {activeHierarchy
-                .filter((r) => r.tier === formData.tier)
-                .map((r) => (
-                  <option key={r.id} value={r.role_name}>{r.role_name}</option>
-                ))
-              }
+              {activeTab === 'AGENT' ? (
+                <>
+                  <option value="Agent Admin">Agent Admin</option>
+                  <option value="Agent Staff">Agent Staff</option>
+                </>
+              ) : activeTab === 'FRANCHISE' ? (
+                <option value="Franchise">Franchise</option>
+              ) : (
+                activeHierarchy
+                  .filter((r) => r.tier === formData.tier)
+                  .map((r) => (
+                    <option key={r.id} value={r.role_name}>{r.role_name}</option>
+                  ))
+              )}
             </select>
           </div>
 
@@ -736,14 +971,16 @@ const UserManagement = ({ user }) => {
 
               {/* ({selectedUserIds.length}) */}
             </button>
-            <button
-              type="button"
-              onClick={exportUsersExcel}
-              className="px-1 py-1 rounded-lg text-lg font-bold uppercase bg-slate-900 text-white"
-              title="Export Excel"
-            >
-              <BiExport />
-            </button>
+            {(user?.can_export_copy === 1 || user?.can_export_copy === true) && (
+              <button
+                type="button"
+                onClick={exportUsersExcel}
+                className="px-1 py-1 rounded-lg text-lg font-bold uppercase bg-slate-900 text-white"
+                title="Export Excel"
+              >
+                <BiExport />
+              </button>
+            )}
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -753,6 +990,20 @@ const UserManagement = ({ user }) => {
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </select>
+
+            {getUserTier(user) === 'SUPER_ADMIN' && activeTab !== 'CORE' && (
+              <select
+                value={companyFilter}
+                onChange={(e) => setCompanyFilter(e.target.value)}
+                className="bg-white border border-slate-200 rounded-lg px-2 py-2 text-xs font-bold text-slate-600 outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="all">All Companies</option>
+                {agentCompanies.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            )}
+
             <button
               onClick={fetchData}
               className="p-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors"
@@ -789,6 +1040,13 @@ const UserManagement = ({ user }) => {
                 <SortHeader label="Tier / Role / Domain" sortKey="tier" />
                 <SortHeader label="Contact Details" sortKey="email" />
                 <SortHeader label="Account Status" sortKey="is_active" className="text-center" />
+                {isSuperAdmin && (
+                  <>
+                    <th className="p-4 text-center">Copy & Export</th>
+                    <th className="p-4 text-center">Edit Permission</th>
+                    <th className="p-4 text-center">Country Menu</th>
+                  </>
+                )}
                 <th className="p-4 text-center">CRM Status</th>
                 <th className="p-4 text-center">Actions</th>
               </tr>
@@ -818,6 +1076,7 @@ const UserManagement = ({ user }) => {
                       setEditingId={setEditingId}
                       staffMember={u}
                       loggedInUserTier={getUserTier(user)}
+                      isSuperAdmin={isSuperAdmin}
                     />
                   ) : (
                     <DisplayRow
@@ -827,6 +1086,12 @@ const UserManagement = ({ user }) => {
                       handleDelete={handleDelete}
                       fetchUserHistory={fetchUserHistory}
                       handleToggleStatus={handleToggleStatus}
+                      isSuperAdmin={isSuperAdmin}
+                      handleToggleExportCopy={handleToggleExportCopy}
+                      handleToggleEditPermission={handleToggleEditPermission}
+                      handleToggleCountryMenu={handleToggleCountryMenu}
+                      setShowPersonalDetailsModal={setShowPersonalDetailsModal}
+                      setSelectedStaffForDetails={setSelectedStaffForDetails}
                     />
                   )}
                 </tr>
@@ -878,18 +1143,36 @@ const UserManagement = ({ user }) => {
           </div>
         </div>
       )}
+
+      {showPersonalDetailsModal && (
+        <StaffPersonalDetailsModal
+          isOpen={showPersonalDetailsModal}
+          onClose={() => setShowPersonalDetailsModal(false)}
+          staffId={selectedStaffForDetails.id}
+          staffName={selectedStaffForDetails.name}
+        />
+      )}
     </div>
   );
 };
 
 // --- SUB-COMPONENTS ---
 
-const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, fetchUserHistory, handleToggleStatus }) => {
+const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, fetchUserHistory, handleToggleStatus, isSuperAdmin, handleToggleExportCopy, handleToggleEditPermission, handleToggleCountryMenu, setShowPersonalDetailsModal, setSelectedStaffForDetails }) => {
   if (!staffMember) return null;
   return (
     <>
       <td className="p-4 font-bold text-slate-700">{staffMember.employee_id || "-"}</td>
-      <td className="p-4 font-bold text-slate-700 whitespace-normal break-words">{staffMember.name || "-"}</td>
+      <td className="p-4 min-w-0">
+        <div className="flex flex-col">
+          <span className="font-bold text-slate-700 whitespace-normal break-words">{staffMember.name || "-"}</span>
+          {staffMember.user_type === 'AGENT' && staffMember.company_name && (
+            <span className="text-[10px] font-black text-blue-600 uppercase tracking-tighter mt-0.5">
+              {staffMember.company_name}
+            </span>
+          )}
+        </div>
+      </td>
       <td className="p-4 min-w-0">
         <div className="flex flex-col gap-1.5">
           <div className="flex gap-1">
@@ -928,6 +1211,51 @@ const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, 
           </button>
         </div>
       </td>
+      {isSuperAdmin && (
+        <>
+          {/* Copy & Export Toggle */}
+          <td className="p-4 text-center">
+            <button
+              type="button"
+              onClick={() => handleToggleExportCopy(staffMember)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${Number(staffMember.can_export_copy) === 1 ? "bg-blue-600" : "bg-slate-300"}`}
+              title={Number(staffMember.can_export_copy) === 1 ? "Revoke Copy & Export" : "Grant Copy & Export"}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${Number(staffMember.can_export_copy) === 1 ? "translate-x-6" : "translate-x-1"}`}
+              />
+            </button>
+          </td>
+
+          {/* Edit Permission Toggle */}
+          <td className="p-4 text-center">
+            <button
+              type="button"
+              onClick={() => handleToggleEditPermission(staffMember)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${Number(staffMember.can_edit !== undefined ? staffMember.can_edit : 1) === 1 ? "bg-emerald-500" : "bg-slate-300"}`}
+              title={Number(staffMember.can_edit !== undefined ? staffMember.can_edit : 1) === 1 ? "Revoke Edit Permission" : "Grant Edit Permission"}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${Number(staffMember.can_edit !== undefined ? staffMember.can_edit : 1) === 1 ? "translate-x-6" : "translate-x-1"}`}
+              />
+            </button>
+          </td>
+
+          {/* Country Menu Toggle */}
+          <td className="p-4 text-center">
+            <button
+              type="button"
+              onClick={() => handleToggleCountryMenu(staffMember)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${Number(staffMember.show_country_menu) === 1 ? "bg-pink-600" : "bg-slate-300"}`}
+              title={Number(staffMember.show_country_menu) === 1 ? "Hide Country Menu" : "Show Country Menu"}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${Number(staffMember.show_country_menu) === 1 ? "translate-x-6" : "translate-x-1"}`}
+              />
+            </button>
+          </td>
+        </>
+      )}
       <td className="p-4 text-center">
         {(() => {
           const secondsSinceActive = staffMember.seconds_since_active;
@@ -944,6 +1272,18 @@ const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, 
       </td>
       <td className="p-4">
         <div className="flex justify-center gap-2">
+          {isSuperAdmin && (
+            <button
+              onClick={() => {
+                setSelectedStaffForDetails({ id: staffMember.id, name: staffMember.name });
+                setShowPersonalDetailsModal(true);
+              }}
+              className="p-2 text-slate-400 hover:text-blue-600"
+              title="Personal Details"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><line x1="19" y1="8" x2="19" y2="14"></line><line x1="22" y1="11" x2="16" y2="11"></line></svg>
+            </button>
+          )}
           <button
             onClick={async () => {
               const confirmed = await confirmToast(`Edit account for ${staffMember.name}?`, "Edit");
@@ -952,11 +1292,12 @@ const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, 
               setEditFormData({ ...staffMember, password: "" });
             }}
             className="p-2 text-slate-400 hover:text-blue-600"
+            title="Edit User"
           >
             <Edit size={16} />
           </button>
-          <button onClick={() => fetchUserHistory(staffMember.id, staffMember.name)} className="p-2 text-slate-400 hover:text-emerald-600"><History size={16} /></button>
-          <button onClick={() => handleDelete(staffMember.id)} className="p-2 text-slate-400 hover:text-red-600"><Trash2 size={16} /></button>
+          <button onClick={() => fetchUserHistory(staffMember.id, staffMember.name)} className="p-2 text-slate-400 hover:text-emerald-600" title="User History"><History size={16} /></button>
+          <button onClick={() => handleDelete(staffMember.id)} className="p-2 text-slate-400 hover:text-red-600" title="Delete User"><Trash2 size={16} /></button>
         </div>
       </td>
     </>
@@ -964,7 +1305,7 @@ const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, 
 };
 
 
-const EditRow = ({ editFormData, setEditFormData, dynamicDomains, roleHierarchy, handleSaveEdit, setEditingId, staffMember, loggedInUserTier }) => {
+const EditRow = ({ editFormData, setEditFormData, dynamicDomains, roleHierarchy, handleSaveEdit, setEditingId, staffMember, loggedInUserTier, isSuperAdmin }) => {
   if (!staffMember) return null;
   return (
     <>
@@ -986,6 +1327,14 @@ const EditRow = ({ editFormData, setEditFormData, dynamicDomains, roleHierarchy,
           value={editFormData?.name || ""}
           onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
         />
+        {(editFormData?.user_type === 'AGENT') && (
+          <input
+            className="w-full border p-2 rounded-lg text-xs mb-1 bg-blue-50 border-blue-100"
+            placeholder="Company Name *"
+            value={editFormData?.company_name || ""}
+            onChange={(e) => setEditFormData({ ...editFormData, company_name: e.target.value })}
+          />
+        )}
         <input
           className="w-full border p-2 rounded-lg text-xs bg-slate-50"
           placeholder="Work Email *"
@@ -1020,12 +1369,20 @@ const EditRow = ({ editFormData, setEditFormData, dynamicDomains, roleHierarchy,
             value={editFormData?.role || ""} 
             onChange={(e) => setEditFormData(prev => ({ ...prev, role: e.target.value }))}
           >
-            {roleHierarchy
-              .filter((r) => r.tier === (editFormData.tier || getUserTier(editFormData)) && Number(r.is_active) === 1)
-              .map((r) => (
-                <option key={r.id} value={r.role_name}>{r.role_name}</option>
-              ))
-            }
+            {editFormData?.user_type === 'AGENT' ? (
+              <>
+                <option value="Agent Admin">Agent Admin</option>
+                <option value="Agent Staff">Agent Staff</option>
+              </>
+            ) : editFormData?.user_type === 'FRANCHISE' ? (
+              <option value="Franchise">Franchise</option>
+            ) : (
+              roleHierarchy
+                .filter((r) => r.tier === (editFormData.tier || getUserTier(editFormData)) && Number(r.is_active) === 1)
+                .map((r) => (
+                  <option key={r.id} value={r.role_name}>{r.role_name}</option>
+                ))
+            )}
           </select>
           <input
             className="border p-2 rounded-lg text-xs"
@@ -1078,12 +1435,66 @@ const EditRow = ({ editFormData, setEditFormData, dynamicDomains, roleHierarchy,
         />
       </td>
 
-      {/* Status Placeholder (not editable in row-edit mode) */}
+      {/* Status Toggle in Edit Mode */}
       <td className="p-4 text-center">
-        <span className={`text-[10px] font-bold px-2 py-1 rounded-full uppercase ${Number(staffMember.is_active) === 1 ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>
-          {Number(staffMember.is_active) === 1 ? "Active" : "Inactive"}
-        </span>
+        <div className="inline-flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEditFormData({ ...editFormData, is_active: Number(editFormData.is_active) === 1 ? 0 : 1 })}
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${Number(editFormData.is_active) === 1 ? "bg-emerald-500" : "bg-slate-300"}`}
+            title={Number(editFormData.is_active) === 1 ? "Set Inactive" : "Set Active"}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${Number(editFormData.is_active) === 1 ? "translate-x-6" : "translate-x-1"}`}
+            />
+          </button>
+        </div>
       </td>
+      {isSuperAdmin && (
+        <>
+          {/* Copy & Export Toggle in Edit Mode */}
+          <td className="p-4 text-center">
+            <button
+              type="button"
+              onClick={() => setEditFormData(prev => ({ ...prev, can_export_copy: Number(prev.can_export_copy) === 1 ? 0 : 1 }))}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${Number(editFormData?.can_export_copy) === 1 ? "bg-blue-600" : "bg-slate-300"}`}
+              title={Number(editFormData?.can_export_copy) === 1 ? "Revoke Copy & Export" : "Grant Copy & Export"}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${Number(editFormData?.can_export_copy) === 1 ? "translate-x-6" : "translate-x-1"}`}
+              />
+            </button>
+          </td>
+
+          {/* Edit Permission Toggle in Edit Mode */}
+          <td className="p-4 text-center">
+            <button
+              type="button"
+              onClick={() => setEditFormData(prev => ({ ...prev, can_edit: Number(prev.can_edit !== undefined ? prev.can_edit : 1) === 1 ? 0 : 1 }))}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${Number(editFormData?.can_edit !== undefined ? editFormData.can_edit : 1) === 1 ? "bg-emerald-500" : "bg-slate-300"}`}
+              title={Number(editFormData?.can_edit !== undefined ? editFormData.can_edit : 1) === 1 ? "Revoke Edit Permission" : "Grant Edit Permission"}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${Number(editFormData?.can_edit !== undefined ? editFormData.can_edit : 1) === 1 ? "translate-x-6" : "translate-x-1"}`}
+              />
+            </button>
+          </td>
+
+          {/* Country Menu Toggle in Edit Mode */}
+          <td className="p-4 text-center">
+            <button
+              type="button"
+              onClick={() => setEditFormData(prev => ({ ...prev, show_country_menu: Number(prev.show_country_menu) === 1 ? 0 : 1 }))}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${Number(editFormData?.show_country_menu) === 1 ? "bg-pink-600" : "bg-slate-300"}`}
+              title={Number(editFormData?.show_country_menu) === 1 ? "Hide Country Menu" : "Show Country Menu"}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${Number(editFormData?.show_country_menu) === 1 ? "translate-x-6" : "translate-x-1"}`}
+              />
+            </button>
+          </td>
+        </>
+      )}
       <td className="p-4 text-center">
         <span className="text-[10px] font-bold text-slate-300 uppercase italic">
           -

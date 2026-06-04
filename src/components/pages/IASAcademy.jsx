@@ -7,6 +7,7 @@ import { ArrowLeft, BookOpen, Award, Users, Target, Landmark, GraduationCap, Cal
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
 import { API_BASE_URL } from '../../apiConfig';
+import SEO from '../SEO';
 
 export function IASAcademy() {
   const navigate = useNavigate();
@@ -69,6 +70,10 @@ export function IASAcademy() {
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO 
+        title="IAS Academy" 
+        description="Join India's most trusted academy for UPSC preparation. Expert mentorship, comprehensive study material, and proven results for civil service aspirants."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-20 overflow-hidden bg-gradient-to-br from-amber-50/50 via-white to-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">

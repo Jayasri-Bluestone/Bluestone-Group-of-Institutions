@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "react-hot-toast";
 import {
   Calendar,
@@ -11,6 +11,10 @@ import {
   History,
   XCircle,
   RefreshCcw,
+  Globe,
+  Users,
+  Check,
+  ChevronDown
 } from "lucide-react";
 import { API_BASE_URL_PORTAL } from "../../../apiConfig";
 import Pagination from "./Pagination";
@@ -57,7 +61,101 @@ const LiveFeedManager = ({ user }) => {
     }
   };
 
-  const [notifications, setNotifications] = useState([]);
+   const [notifications, setNotifications] = useState([]);
+   const [allDomains, setAllDomains] = useState([]);
+   const [allUsers, setAllUsers] = useState([]);
+   const [selectedDomains, setSelectedDomains] = useState([]);
+   const [selectedUsers, setSelectedUsers] = useState([]);
+   const [showDomainDropdown, setShowDomainDropdown] = useState(false);
+   const [showUserDropdown, setShowUserDropdown] = useState(false);
+   const [userSearchTerm, setUserSearchTerm] = useState("");
+   const [agentCompanies, setAgentCompanies] = useState([]);
+   const [companyFilter, setCompanyFilter] = useState("All");
+
+   const domainDropdownRef = useRef(null);
+   const userDropdownRef = useRef(null);
+
+   // ✅ CLICK OUTSIDE TO CLOSE
+   useEffect(() => {
+     const handleClickOutside = (event) => {
+       if (domainDropdownRef.current && !domainDropdownRef.current.contains(event.target)) {
+         setShowDomainDropdown(false);
+       }
+       if (userDropdownRef.current && !userDropdownRef.current.contains(event.target)) {
+         setShowUserDropdown(false);
+       }
+     };
+     document.addEventListener("mousedown", handleClickOutside);
+     return () => document.removeEventListener("mousedown", handleClickOutside);
+   }, []);
+
+    // ✅ FETCH COMPANIES
+    useEffect(() => {
+      const fetchCompanies = async () => {
+        try {
+          const res = await fetch(`${API_BASE_URL_PORTAL}/api/master/agent-companies`, {
+            headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
+          });
+          if (res.ok) setAgentCompanies(await res.json());
+        } catch (err) { console.error(err); }
+      };
+      fetchCompanies();
+    }, []);
+
+   // ✅ FILTERED USERS LOGIC
+   const filteredUsersList = useMemo(() => {
+     let list = allUsers;
+     
+     // 0. Filter by Company
+     if (companyFilter !== "All") {
+       list = list.filter(u => u.company_name === companyFilter);
+     }
+     
+     // 1. Filter by Domain if any domains are selected
+     if (selectedDomains.length > 0) {
+       list = list.filter(u => {
+         const userDom = String(u.domain || "").toLowerCase();
+         return selectedDomains.some(d => {
+           const targetDom = String(d || "").toLowerCase();
+           // Match if user domain contains target domain or vice versa (e.g. "Overseas" vs "Bluestone Overseas")
+           return userDom.includes(targetDom) || targetDom.includes(userDom);
+         });
+       });
+     }
+
+     // 2. Filter by Search Term
+     if (userSearchTerm.trim()) {
+       const q = userSearchTerm.toLowerCase();
+       list = list.filter(u => 
+         (u.name || "").toLowerCase().includes(q) || 
+         (u.role || "").toLowerCase().includes(q) ||
+         (u.domain || "").toLowerCase().includes(q)
+       );
+     }
+
+     return list;
+   }, [allUsers, selectedDomains, userSearchTerm, companyFilter]);
+
+   // ✅ FETCH DOMAINS & USERS
+   useEffect(() => {
+     const fetchOptions = async () => {
+       try {
+         const [domainRes, userRes] = await Promise.all([
+           fetch(`${API_BASE_URL_PORTAL}/api/master/full-structure`, {
+             headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+           }),
+           fetch(`${API_BASE_URL_PORTAL}/api/staff-directory`, {
+             headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+           }),
+         ]);
+         if (domainRes.ok) setAllDomains(await domainRes.json());
+         if (userRes.ok) setAllUsers(await userRes.json());
+       } catch (err) {
+         console.error("Fetch options error:", err);
+       }
+     };
+     fetchOptions();
+   }, []);
   const [tableLoading, setTableLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const AUTO_REFRESH_MS = 300000; // Updated from 30s to 5m to prevent DB exhaust
@@ -114,7 +212,12 @@ const LiveFeedManager = ({ user }) => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${localStorage.getItem("token")}`,
         },
-        body: JSON.stringify({ date, message }),
+        body: JSON.stringify({ 
+          date, 
+          message, 
+          target_domains: selectedDomains.join(","), 
+          target_user_ids: selectedUsers.join(",") 
+        }),
       });
 
       if (res.ok) {
@@ -147,6 +250,20 @@ const LiveFeedManager = ({ user }) => {
     setEditingId(null);
     setMessage("");
     setDate(new Date().toISOString().split("T")[0]);
+    setSelectedDomains([]);
+    setSelectedUsers([]);
+  };
+
+  const toggleDomain = (domainName) => {
+    setSelectedDomains(prev => 
+      prev.includes(domainName) ? prev.filter(d => d !== domainName) : [...prev, domainName]
+    );
+  };
+
+  const toggleUser = (userId) => {
+    setSelectedUsers(prev => 
+      prev.includes(String(userId)) ? prev.filter(u => u !== String(userId)) : [...prev, String(userId)]
+    );
   };
 
   // ✅ TOGGLE
@@ -322,8 +439,8 @@ const LiveFeedManager = ({ user }) => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-10 pb-20">
-      {/* HEADER */}
-      <div className="bg-white p-8 rounded-[32px] shadow border">
+      {/* HEADER & FORM CONTAINER */}
+      <div className="bg-white p-8 rounded-[32px] shadow border relative z-[50]">
         <div className="flex items-center gap-4 mb-6">
           <div className="p-3 bg-blue-600 text-white rounded-2xl">
             <Bell size={24} />
@@ -373,14 +490,159 @@ const LiveFeedManager = ({ user }) => {
             />
           </div>
 
+             {/* ✅ COMPANY FILTER (NEW) */}
+             <div className="mb-4">
+               <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Filter Users by Company</label>
+               <select 
+                 value={companyFilter}
+                 onChange={(e) => {
+                   setCompanyFilter(e.target.value);
+                   setSelectedUsers([]); // Reset selection when company changes
+                 }}
+                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20"
+               >
+                 <option value="All">All Agent Companies</option>
+                 {agentCompanies.map(c => (
+                   <option key={c} value={c}>{c}</option>
+                 ))}
+               </select>
+             </div>
+
+          {/* TARGETING OPTIONS */}
+          <div className="relative" ref={domainDropdownRef}>
+            <label className="text-xs font-bold flex gap-2 items-center">
+              <Globe size={14} /> Target Domains (Optional)
+            </label>
+            <div 
+              onClick={() => {
+                setShowDomainDropdown(!showDomainDropdown);
+                setShowUserDropdown(false);
+              }}
+              className={`w-full p-3 border rounded-xl mt-2 cursor-pointer bg-white flex justify-between items-center transition-all ${showDomainDropdown ? 'ring-2 ring-blue-500/20 border-blue-500' : 'hover:border-gray-400'}`}
+            >
+              <span className="text-sm text-gray-600 truncate font-medium">
+                {selectedDomains.length === 0 ? "All Domains" : `${selectedDomains.length} Domains selected`}
+              </span>
+              <ChevronDown size={16} className={`text-gray-400 transition-transform duration-200 ${showDomainDropdown ? 'rotate-180 text-blue-500' : ''}`} />
+            </div>
+            {showDomainDropdown && (
+              <div className="absolute z-[110] w-full mt-1 bg-white border rounded-xl shadow-2xl max-h-60 overflow-y-auto p-2 animate-in fade-in slide-in-from-top-1 duration-200">
+                <div 
+                  onClick={() => setSelectedDomains([])}
+                  className={`p-2.5 rounded-lg cursor-pointer text-sm font-bold border-b mb-2 flex items-center justify-between transition-colors ${selectedDomains.length === 0 ? 'bg-blue-50 text-blue-600' : 'hover:bg-gray-50 text-gray-700'}`}
+                >
+                  <span>Reset to All (Global)</span>
+                  {selectedDomains.length === 0 && <Check size={16} />}
+                </div>
+                {allDomains.map(d => {
+                  const isSelected = selectedDomains.includes(d.name);
+                  return (
+                    <div 
+                      key={d.id}
+                      onClick={() => toggleDomain(d.name)}
+                      className={`flex items-center justify-between p-2.5 rounded-lg cursor-pointer text-sm mb-1 transition-all ${isSelected ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-gray-50 text-gray-600'}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <div className={`w-2 h-2 rounded-full ${isSelected ? 'bg-blue-500' : 'bg-transparent'}`} />
+                        <span>{d.name}</span>
+                      </div>
+                      {isSelected && <Check size={16} className="text-blue-600" />}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-1 mt-2">
+              {selectedDomains.map(d => (
+                <span key={d} className="text-[10px] bg-blue-50 text-blue-600 px-2 py-1 rounded-full border border-blue-100 flex items-center gap-1.5 font-bold">
+                  {d} <XCircle size={12} className="cursor-pointer hover:text-red-500" onClick={() => toggleDomain(d)} />
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative" ref={userDropdownRef}>
+            <label className="text-xs font-bold flex gap-2 items-center">
+              <Users size={14} /> Target Users (Optional)
+            </label>
+            <div 
+              onClick={() => {
+                setShowUserDropdown(!showUserDropdown);
+                setShowDomainDropdown(false);
+              }}
+              className={`w-full p-3 border rounded-xl mt-2 cursor-pointer bg-white flex justify-between items-center transition-all ${showUserDropdown ? 'ring-2 ring-purple-500/20 border-purple-500' : 'hover:border-gray-400'}`}
+            >
+              <span className="text-sm text-gray-600 truncate font-medium">
+                {selectedUsers.length === 0 ? "All Users" : `${selectedUsers.length} Users selected`}
+              </span>
+              <ChevronDown size={16} className={`text-gray-400 transition-transform duration-200 ${showUserDropdown ? 'rotate-180 text-purple-500' : ''}`} />
+            </div>
+            {showUserDropdown && (
+              <div className="absolute z-[110] w-full mt-1 bg-white border rounded-xl shadow-2xl max-h-80 overflow-hidden flex flex-col p-2 animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="p-2 border-b mb-1">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
+                    <input 
+                      type="text"
+                      placeholder="Search users..."
+                      value={userSearchTerm}
+                      onChange={(e) => setUserSearchTerm(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 transition-all bg-gray-50 focus:bg-white"
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </div>
+                </div>
+                <div className="flex-1 overflow-y-auto custom-scrollbar">
+                  <div 
+                    onClick={() => setSelectedUsers([])}
+                    className={`p-2.5 rounded-lg cursor-pointer text-sm font-bold border-b mb-1 flex items-center justify-between transition-colors ${selectedUsers.length === 0 ? 'bg-purple-50 text-purple-600' : 'hover:bg-gray-50 text-gray-700'}`}
+                  >
+                    <span>Reset to All</span>
+                    {selectedUsers.length === 0 && <Check size={16} />}
+                  </div>
+                  {filteredUsersList.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-gray-400 italic">No users found for selected domains</div>
+                  ) : (
+                    filteredUsersList.map(u => {
+                      const isSelected = selectedUsers.includes(String(u.id));
+                      return (
+                        <div 
+                          key={u.id}
+                          onClick={() => toggleUser(u.id)}
+                          className={`flex items-center justify-between p-2.5 rounded-lg cursor-pointer text-sm mb-0.5 transition-all ${isSelected ? 'bg-purple-50 text-purple-700 font-semibold' : 'hover:bg-gray-50 text-gray-600'}`}
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium text-slate-800">{u.name}</span>
+                            <span className="text-[10px] text-gray-400">{u.role} • {u.domain}</span>
+                          </div>
+                          {isSelected && <Check size={16} className="text-purple-600" />}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-1 mt-2">
+              {selectedUsers.map(uid => {
+                const u = allUsers.find(x => String(x.id) === String(uid));
+                return (
+                  <span key={uid} className="text-[10px] bg-purple-50 text-purple-600 px-2 py-1 rounded-full border border-purple-100 flex items-center gap-1.5 font-bold">
+                    {u?.name || uid} <XCircle size={12} className="cursor-pointer hover:text-red-500" onClick={() => toggleUser(uid)} />
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
           <button className="col-span-2 bg-black text-white py-3 rounded-xl font-bold">
             {loading ? "Saving..." : editingId ? "Update" : "Submit"}
           </button>
         </form>
       </div>
 
-      {/* TABLE */}
-      <div className="bg-white rounded-[32px] shadow border overflow-hidden">
+      {/* TABLE CONTAINER */}
+      <div className="bg-white rounded-[32px] shadow border overflow-hidden relative z-0">
         <div className="p-6 flex justify-between items-center border-b">
           <div className="flex gap-2 items-center">
             <History size={18} />
@@ -436,6 +698,7 @@ const LiveFeedManager = ({ user }) => {
                 </th>
                 <th className="p-4 border-r border-slate-100">Status</th>
                 <th className="p-4 border-r border-slate-100">Date</th>
+                <th className="p-4 border-r border-slate-100">Target</th>
                 <th className="p-4 border-r border-slate-100">Message</th>
                 <th className="p-4 text-center">Actions</th>
               </tr>
@@ -484,6 +747,34 @@ const LiveFeedManager = ({ user }) => {
                     {new Date(note.date).toLocaleDateString("en-GB")}
                   </td>
 
+                  <td className="p-4 text-[10px] text-slate-500 border-r border-slate-50 align-top max-w-[150px]">
+                    {(!note.target_domains && !note.target_user_ids) ? (
+                      <span className="text-gray-400 font-bold uppercase tracking-widest">Global</span>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        {note.target_domains && (
+                          <div className="flex flex-wrap gap-1">
+                            <span className="font-bold text-[8px] uppercase text-gray-400 w-full">Domains:</span>
+                            {note.target_domains.split(",").map(d => (
+                              <span key={d} className="bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded border border-blue-100">{d}</span>
+                            ))}
+                          </div>
+                        )}
+                        {note.target_user_ids && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            <span className="font-bold text-[8px] uppercase text-gray-400 w-full">Users:</span>
+                            {note.target_user_ids.split(",").map(uid => {
+                              const u = allUsers.find(x => String(x.id) === String(uid));
+                              return (
+                                <span key={uid} className="bg-purple-50 text-purple-600 px-1.5 py-0.5 rounded border border-purple-100">{u?.name || uid}</span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </td>
+
                   <td className="p-4 text-xs font-medium text-slate-700 border-r border-slate-50 align-top leading-relaxed break-words">
                     {note.message}
                   </td>
@@ -503,6 +794,8 @@ const LiveFeedManager = ({ user }) => {
                           setEditingId(note.id);
                           setMessage(note.message);
                           setDate(note.date.split("T")[0]);
+                          setSelectedDomains(note.target_domains ? note.target_domains.split(",") : []);
+                          setSelectedUsers(note.target_user_ids ? note.target_user_ids.split(",") : []);
                         }}
                         className="p-1.5 bg-blue-50 rounded-lg text-blue-600 hover:bg-blue-100 transition-colors"
                         title="Edit Broadcast"

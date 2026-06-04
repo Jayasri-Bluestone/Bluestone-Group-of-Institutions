@@ -10,6 +10,7 @@ import {
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
 import { API_BASE_URL } from '../../apiConfig';
+import SEO from '../SEO';
 
 export function SportAcademy() {
   const navigate = useNavigate();
@@ -79,6 +80,10 @@ export function SportAcademy() {
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO 
+        title="Elite Sport Academy" 
+        description="Where elite performance meets holistic wellness. Experience world-class coaching in Cricket, Karate, and Yoga designed for the modern athlete."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-20 overflow-hidden bg-slate-50">
         <motion.div

@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { toast } from 'react-hot-toast';
-import { Plus, Trash2, Database, CheckCircle, Edit3, X, Save, LayoutGrid, Users, Network, ChevronUp, ChevronDown, Mail, FileText } from 'lucide-react';
+import { Plus, Trash2, Database, CheckCircle, Edit3, X, Save, LayoutGrid, Users, Network, ChevronUp, ChevronDown, Mail, FileText, Monitor, User, GraduationCap, CreditCard, PenTool, Award, History, Send, FolderOpen } from 'lucide-react';
 import * as Fa6Icons from 'react-icons/fa6';
 import * as MdIcons from 'react-icons/md';
 import * as IoIcons from 'react-icons/io5';
@@ -12,6 +12,7 @@ import { API_BASE_URL_PORTAL } from '../../../apiConfig';
 import UserManagement from './UserManagement';
 import Pagination from '../Layout/Pagination';
 import MultiDomainDropdown from './MultiSelectDD';
+import AssetManagement from './AssetManagement';
 
 const ICON_PACKS = {
   fa6: Fa6Icons,
@@ -43,6 +44,64 @@ const getReactIconComponentByKey = (iconKey) => {
   return source[iconName] || Fa6Icons.FaLayerGroup;
 };
 
+const CATEGORIES = [
+  { name: "Personal ID", icon: User, color: "text-rose-600 bg-rose-50 border-rose-100" },
+  { name: "Educational Documents", icon: GraduationCap, color: "text-indigo-600 bg-indigo-50 border-indigo-100" },
+  { name: "Financial/Bank Documents", icon: CreditCard, color: "text-emerald-600 bg-emerald-50 border-emerald-100" },
+  { name: "Affidavit Documents", icon: PenTool, color: "text-amber-600 bg-amber-50 border-amber-100" },
+  { name: "Offer & CAS Documents", icon: Award, color: "text-sky-600 bg-sky-50 border-sky-100" },
+  { name: "Payment Receipts/TT Copy", icon: FileText, color: "text-teal-600 bg-teal-50 border-teal-100" },
+  { name: "Previous Visa History", icon: History, color: "text-violet-600 bg-violet-50 border-violet-100" },
+  { name: "Visa Filed Document", icon: Send, color: "text-cyan-600 bg-cyan-50 border-cyan-100" },
+  { name: "Other Documents", icon: FolderOpen, color: "text-slate-600 bg-slate-50 border-slate-100" }
+];
+
+const cleanDocumentName = (docName) => {
+  return String(docName || "").replace(/\s*\((personal id|educational document|financial document|affidavit document|offer\/cas document|payment receipt|previous visa history|visa filed document)\)/i, "");
+};
+
+const categorizeDocument = (docName) => {
+  const name = String(docName || "").toLowerCase();
+  
+  // 1. Explicit Category Marker Check
+  if (name.includes("(personal id)")) return "Personal ID";
+  if (name.includes("(educational document)")) return "Educational Documents";
+  if (name.includes("(financial document)")) return "Financial/Bank Documents";
+  if (name.includes("(affidavit document)")) return "Affidavit Documents";
+  if (name.includes("(offer/cas document)")) return "Offer & CAS Documents";
+  if (name.includes("(payment receipt)")) return "Payment Receipts/TT Copy";
+  if (name.includes("(previous visa history)")) return "Previous Visa History";
+  if (name.includes("(visa filed document)")) return "Visa Filed Document";
+
+  // 2. Fallback Keyword Check
+  if (name.includes("passport") || name.includes("pan") || name.includes("aadhaar") || name.includes("national id") || name.includes("citizenship") || name.includes("license") || name.includes("birth certificate") || name.includes("personal id") || name.includes("aadhar") || name.includes("nid")) {
+    return "Personal ID";
+  }
+  if (name.includes("marklist") || name.includes("marksheet") || name.includes("transcript") || name.includes("degree") || name.includes("diploma") || name.includes("10th") || name.includes("12th") || name.includes("hsc") || name.includes("sslc") || name.includes("graduation") || name.includes("educational") || name.includes("certificate") || name.includes("academic") || name.includes("ielts") || name.includes("toefl") || name.includes("pte") || name.includes("english test") || name.includes("school") || name.includes("college") || name.includes("lor") || name.includes("recommendation") || name.includes("sop") || name.includes("statement of purpose") || name.includes("resume") || name.includes("cv")) {
+    return "Educational Documents";
+  }
+  if (name.includes("bank") || name.includes("statement") || name.includes("financial") || name.includes("loan") || name.includes("solvency") || name.includes("fd") || name.includes("fixed deposit") || name.includes("sponsor") || name.includes("tax") || name.includes("itr") || name.includes("funds") || name.includes("income")) {
+    return "Financial/Bank Documents";
+  }
+  if (name.includes("affidavit") || name.includes("stamp") || name.includes("declaration") || name.includes("undertaking") || name.includes("gap")) {
+    return "Affidavit Documents";
+  }
+  if (name.includes("offer") || name.includes("cas") || name.includes("coe") || name.includes("admission") || name.includes("i-20") || name.includes("i20") || name.includes("acceptance")) {
+    return "Offer & CAS Documents";
+  }
+  if (name.includes("receipt") || name.includes("tt copy") || name.includes("payment") || name.includes("transaction") || name.includes("invoice") || name.includes("fees paid") || name.includes("fee receipt") || name.includes("telegraphic")) {
+    return "Payment Receipts/TT Copy";
+  }
+  if (name.includes("previous visa") || name.includes("visa copy") || name.includes("refusal") || name.includes("travel history") || name.includes("passport stamps") || name.includes("immigration history")) {
+    return "Previous Visa History";
+  }
+  if (name.includes("visa application") || name.includes("visa file") || name.includes("vaf") || name.includes("appointment") || name.includes("biometric") || name.includes("filed") || name.includes("visa form") || name.includes("visa submission")) {
+    return "Visa Filed Document";
+  }
+  
+  return "Other Documents";
+};
+
 const MasterManagement = ({ user }) => {
   const AUTO_REFRESH_MS = 300000; // Updated from 30s to 5m to prevent DB exhaust
   const [data, setData] = useState([]);
@@ -57,13 +116,17 @@ const MasterManagement = ({ user }) => {
   const [domainItemsPerPage, setDomainItemsPerPage] = useState(10);
   const [domainItemsPerPageValue, setDomainItemsPerPageValue] = useState(10);
 
+  const [systemEmails, setSystemEmails] = useState([]);
+  const [newSystemEmail, setNewSystemEmail] = useState({ label: '', email: '' });
+  const [editingSystemEmail, setEditingSystemEmail] = useState(null);
+  const [agentEmails, setAgentEmails] = useState([]);
+  const [newAgentEmail, setNewAgentEmail] = useState('');
+  const [agentCompanies, setAgentCompanies] = useState([]);
+  const [selectedAgentCompany, setSelectedAgentCompany] = useState('all');
   const [domainSortBy, setDomainSortBy] = useState('sequence');
   const [domainSortOrder, setDomainSortOrder] = useState('asc');
   const [hierarchySortBy, setHierarchySortBy] = useState('id');
   const [hierarchySortOrder, setHierarchySortOrder] = useState('asc');
-  const [systemEmails, setSystemEmails] = useState([]);
-  const [newSystemEmail, setNewSystemEmail] = useState({ label: '', email: '' });
-  const [editingSystemEmail, setEditingSystemEmail] = useState(null);
 
   const sortedDomains = useMemo(() => {
     return [...data].sort((a, b) => {
@@ -163,6 +226,8 @@ const MasterManagement = ({ user }) => {
     access_configs: [{ domain_id: '', category_id: '', value_id: '' }]
   });
   const [docSearch, setDocSearch] = useState('');
+  const [expandedMasterGroups, setExpandedMasterGroups] = useState({});
+  const [activeCategoryTab, setActiveCategoryTab] = useState("Personal ID");
   const [docPage, setDocPage] = useState(1);
   const [docItemsPerPage, setDocItemsPerPage] = useState(10);
   const [docItemsPerPageValue, setDocItemsPerPageValue] = useState(10);
@@ -172,6 +237,24 @@ const MasterManagement = ({ user }) => {
       d.document_name.toLowerCase().includes(docSearch.toLowerCase())
     );
   }, [documents, docSearch]);
+
+  const groupedMasterDocs = useMemo(() => {
+    const grouped = CATEGORIES.reduce((acc, cat) => {
+      acc[cat.name] = [];
+      return acc;
+    }, {});
+
+    filteredDocuments.forEach(doc => {
+      const cat = categorizeDocument(doc.document_name);
+      if (grouped[cat]) {
+        grouped[cat].push(doc);
+      } else {
+        grouped["Other Documents"].push(doc);
+      }
+    });
+
+    return grouped;
+  }, [filteredDocuments]);
 
   const docTotalPages = Math.max(Math.ceil(filteredDocuments.length / docItemsPerPage), 1);
   const docIndexOfLast = docPage * docItemsPerPage;
@@ -188,11 +271,14 @@ const MasterManagement = ({ user }) => {
     setDocPage(1);
   }, [docSearch]);
 
+
+
   const openNewDocModal = () => {
     setDocModal({
       isOpen: true,
       id: null,
       document_name: '',
+      category_group: activeCategoryTab || 'Other Documents',
       is_mandatory: true,
       access_configs: [{ domain_id: '', category_id: '', value_id: '' }]
     });
@@ -202,7 +288,8 @@ const MasterManagement = ({ user }) => {
     setDocModal({
       isOpen: true,
       id: doc.id,
-      document_name: doc.document_name,
+      document_name: cleanDocumentName(doc.document_name),
+      category_group: categorizeDocument(doc.document_name),
       is_mandatory: Boolean(doc.is_mandatory),
       access_configs: doc.access_configs && doc.access_configs.length > 0
         ? doc.access_configs
@@ -269,6 +356,7 @@ const MasterManagement = ({ user }) => {
     return () => clearInterval(timer);
   }, []);
 
+
   const fetchSystemEmails = async () => {
     try {
       const res = await fetch(`${API_BASE_URL_PORTAL}/api/master/system-emails`, {
@@ -281,14 +369,44 @@ const MasterManagement = ({ user }) => {
     }
   };
 
+  const fetchAgentEmails = async () => {
+    try {
+      let url = `${API_BASE_URL_PORTAL}/api/agent-mail`;
+      if (isSuperAdmin && selectedAgentCompany !== 'all') {
+        url += `?company_name=${encodeURIComponent(selectedAgentCompany)}`;
+      }
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      });
+      if (!res.ok) throw new Error();
+      setAgentEmails(await res.json());
+    } catch {
+      toast.error("Failed to load agent mail list");
+    }
+  };
+
+  const fetchAgentCompanies = async () => {
+    if (!isSuperAdmin) return;
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/master/agent-companies`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      });
+      if (res.ok) setAgentCompanies(await res.json());
+    } catch (err) {
+      console.error("Failed to fetch agent companies", err);
+    }
+  };
+
   useEffect(() => {
-    if (activeTab === 'manage_mail_id') {
+    if (activeTab === 'mail_management') {
       fetchSystemEmails();
+      fetchAgentEmails();
+      if (isSuperAdmin) fetchAgentCompanies();
     }
     if (activeTab === 'documentation') {
       fetchDocuments();
     }
-  }, [activeTab]);
+  }, [activeTab, selectedAgentCompany]);
 
   const fetchDocuments = async () => {
     try {
@@ -304,6 +422,23 @@ const MasterManagement = ({ user }) => {
       toast.error("Document name is required");
       return;
     }
+
+    let finalDocName = docModal.document_name.trim();
+    if (docModal.category_group && docModal.category_group !== "Other Documents") {
+      const markers = {
+        "Personal ID": "Personal ID",
+        "Educational Documents": "Educational Document",
+        "Financial/Bank Documents": "Financial Document",
+        "Affidavit Documents": "Affidavit Document",
+        "Offer & CAS Documents": "Offer/CAS Document",
+        "Payment Receipts/TT Copy": "Payment Receipt",
+        "Previous Visa History": "Previous Visa History",
+        "Visa Filed Document": "Visa Filed Document"
+      };
+      const marker = markers[docModal.category_group] || docModal.category_group;
+      finalDocName = `${finalDocName} (${marker})`;
+    }
+
     if (!(await confirmToast("Save document configuration?", "Save"))) return;
     const tid = toast.loading("Saving document...");
     try {
@@ -319,7 +454,7 @@ const MasterManagement = ({ user }) => {
           Authorization: `Bearer ${localStorage.getItem('token')}`
         },
         body: JSON.stringify({
-          documentName: docModal.document_name,
+          documentName: finalDocName,
           isMandatory: docModal.is_mandatory,
           access_configs: docModal.access_configs.filter(c => c.domain_id)
         })
@@ -490,6 +625,48 @@ const MasterManagement = ({ user }) => {
       fetchSystemEmails();
     } catch {
       toast.error("Delete failed", { id: tid });
+    }
+  };
+
+  const addAgentEmail = async () => {
+    if (!newAgentEmail.trim()) return;
+    const tid = toast.loading("Adding recipient...");
+    try {
+      const payload = { email: newAgentEmail };
+      if (isSuperAdmin && selectedAgentCompany !== 'all' && selectedAgentCompany !== '') {
+        payload.company_name = selectedAgentCompany;
+      }
+
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/agent-mail`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('token')}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error();
+      toast.success("Recipient added", { id: tid });
+      setNewAgentEmail('');
+      fetchAgentEmails();
+    } catch {
+      toast.error("Failed to add recipient", { id: tid });
+    }
+  };
+
+  const deleteAgentEmail = async (id) => {
+    if (!(await confirmToast("Remove this email recipient?"))) return;
+    const tid = toast.loading("Removing...");
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/agent-mail/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      });
+      if (!res.ok) throw new Error();
+      toast.success("Recipient removed", { id: tid });
+      fetchAgentEmails();
+    } catch {
+      toast.error("Remove failed", { id: tid });
     }
   };
 
@@ -960,7 +1137,8 @@ const MasterManagement = ({ user }) => {
             { id: 'user_management', label: 'User Management', icon: Users, activeColor: 'text-indigo-600' },
             isSuperAdmin ? { id: 'user_hierarchy', label: 'User Hierarchy', icon: Network, activeColor: 'text-blue-600' } : null,
             isSuperAdmin ? { id: 'documentation', label: 'Documentation', icon: FileText, activeColor: 'text-emerald-600' } : null,
-            isSuperAdmin ? { id: 'manage_mail_id', label: 'Manage Mail ID', icon: Mail, activeColor: 'text-rose-600' } : null,
+            (user?.user_type === 'AGENT' || user?.user_type === 'FRANCHISE' || isSuperAdmin) ? { id: 'mail_management', label: 'Mail Management', icon: Mail, activeColor: 'text-rose-600' } : null,
+            isSuperAdmin ? { id: 'asset_management', label: 'Asset Management', icon: Monitor, activeColor: 'text-orange-600' } : null,
           ].filter(Boolean).map((tab) => {
             const isActive = activeTab === tab.id;
             const Icon = tab.icon;
@@ -1148,8 +1326,8 @@ const MasterManagement = ({ user }) => {
                     const sequenceDisplay = Number.isFinite(Number(domain.sequence)) ? Number(domain.sequence) : (domainIndexOfFirst + idx + 1);
                     return (
                       <tr key={domain.id} className="align-top">
-                        <td className="p-3 text-xs font-bold text-slate-500">{sequenceDisplay}</td>
-                        <td className="p-3">
+                        <td className="py-1.5 px-3 text-xs font-bold text-slate-500">{sequenceDisplay}</td>
+                        <td className="py-1.5 px-3">
                           {domain.icon_type === 'logo' && domain.logo_url ? (
                             <img
                               src={domain.logo_url}
@@ -1162,11 +1340,11 @@ const MasterManagement = ({ user }) => {
                             <Fa6Icons.FaLayerGroup className="w-5 h-5 text-slate-600" />
                           )}
                         </td>
-                        <td className="p-3">
+                        <td className="py-1.5 px-3">
                           <div className="font-black text-slate-800 uppercase text-xs whitespace-normal break-words">{domain.name}</div>
                           <div className="text-[10px] text-slate-400 uppercase tracking-widest">Domain</div>
                         </td>
-                        <td className="p-3">
+                        <td className="py-1.5 px-3">
                           <div className="space-y-2">
                             <div className="flex items-center gap-2">
                               <select
@@ -1265,7 +1443,7 @@ const MasterManagement = ({ user }) => {
                             )}
                           </div>
                         </td>
-                        <td className="p-3">
+                        <td className="py-1.5 px-3">
                           <div className="space-y-2">
                             <div className="flex items-center gap-2">
                               <select
@@ -1368,7 +1546,7 @@ const MasterManagement = ({ user }) => {
                             )}
                           </div>
                         </td>
-                        <td className="p-3 text-right">
+                        <td className="py-1.5 px-3 text-right">
                           <div className="flex justify-end gap-2">
                              {/* Documentation button removed - now centralized */}
                             <button
@@ -1421,6 +1599,12 @@ const MasterManagement = ({ user }) => {
       {activeTab === 'user_management' && (
         <div className="rounded-2xl overflow-hidden">
           <UserManagement user={user} />
+        </div>
+      )}
+
+      {activeTab === 'asset_management' && (
+        <div className="rounded-2xl overflow-hidden">
+          <AssetManagement />
         </div>
       )}
 
@@ -1628,67 +1812,91 @@ const MasterManagement = ({ user }) => {
             </div>
           </div>
 
-          {/* Table Header / Pagination Info */}
-          <div className="flex flex-col md:flex-row gap-4 items-center justify-between px-2">
-            <div className="flex items-center gap-3 text-[10px] font-black text-slate-400 uppercase tracking-[0.15em]">
-              <span>Show</span>
-              <select
-                className="border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-700 outline-none hover:border-emerald-400 focus:border-emerald-500 transition-colors cursor-pointer shadow-sm"
-                value={docItemsPerPageValue}
-                onChange={(e) => {
-                  const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
-                  setDocItemsPerPageValue(val);
-                  if (val !== 'all') setDocItemsPerPage(val);
-                  setDocPage(1);
-                }}
-              >
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-                <option value="all">All</option>
-              </select>
-              <span>Entries</span>
-              <span className="text-slate-200 mx-2">|</span>
-              <span className="text-slate-500">
-                Displaying {filteredDocuments.length === 0 ? 0 : docIndexOfFirst + 1} - {Math.min(docIndexOfLast, filteredDocuments.length)} of {filteredDocuments.length} Documents
-              </span>
-            </div>
+          {/* Premium Wrapped Categories Tabs (all visible on screen without scroll) */}
+          <div className="flex flex-wrap gap-2 pb-3 pt-1">
+            {CATEGORIES.map(cat => {
+              const isActive = activeCategoryTab === cat.name;
+              const CatIcon = cat.icon;
+              const docs = groupedMasterDocs[cat.name] || [];
+              const count = docs.length;
+              
+              return (
+                <button
+                  key={cat.name}
+                  type="button"
+                  onClick={() => setActiveCategoryTab(cat.name)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider transition-all duration-300 whitespace-nowrap shrink-0 ${
+                    isActive 
+                      ? `${cat.color} border-current ring-1 ring-current/15 shadow-sm`
+                      : 'bg-white hover:bg-slate-50 text-slate-500 border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <CatIcon size={13} className="shrink-0" />
+                  <span>{cat.name}</span>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.25 rounded-lg border transition-all ${
+                    isActive
+                      ? 'bg-white/60 border-white/20'
+                      : 'bg-slate-50 text-slate-400 border-slate-100'
+                  }`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Documents Table */}
-          <div className="bg-white rounded-3xl shadow-sm border border-slate-200 relative">
+          {/* Targeted Table for Master Documentation under Selected Tab */}
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden animate-in fade-in duration-200">
             <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="bg-slate-50/50 border-b border-slate-100">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase font-bold border-b sticky top-0 bg-white z-10">
                   <tr>
-                    <th className="p-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Document Name</th>
-                    <th className="p-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">Mandatory</th>
-                    <th className="p-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Applied To</th>
-                    <th className="p-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-right">Actions</th>
+                    <th className="py-2 px-4 w-[40%] text-[10px] font-black text-slate-400 uppercase tracking-widest pl-6">Document Name</th>
+                    <th className="py-2 px-4 w-[15%] text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">Mandatory</th>
+                    <th className="py-2 px-4 w-[30%] text-[10px] font-black text-slate-400 uppercase tracking-widest">Applied To Domains</th>
+                    <th className="py-2 px-4 w-[15%] text-right text-[10px] font-black text-slate-400 uppercase tracking-widest pr-6">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
-                  {currentDocumentsPaged.length === 0 ? (
-                    <tr>
-                      <td colSpan="4" className="p-20 text-center">
-                        <div className="flex flex-col items-center gap-3">
-                          <div className="p-4 bg-slate-50 rounded-full text-slate-300">
-                            <FileText size={40} />
-                          </div>
-                          <p className="text-sm font-bold text-slate-400 uppercase tracking-widest italic">No documents found matching your criteria</p>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : (
-                    currentDocumentsPaged.map(doc => (
-                      <tr key={doc.id} className="hover:bg-slate-50/30 transition-colors group">
-                        <td className="p-5">
-                          <span className="text-sm font-black text-slate-700 uppercase tracking-tight group-hover:text-emerald-600 transition-colors">
-                            {doc.document_name}
+                <tbody className="divide-y divide-slate-100">
+                  {(() => {
+                    const activeDocs = groupedMasterDocs[activeCategoryTab] || [];
+                    if (activeDocs.length === 0) {
+                      return (
+                        <tr className="bg-white">
+                          <td colSpan={4} className="p-12 text-center bg-slate-50/10">
+                            <div className="flex flex-col items-center justify-center text-slate-400 gap-2">
+                              <FolderOpen className="text-slate-300" size={32} />
+                              <span className="text-xs font-black uppercase tracking-wider text-slate-400 mt-2">No Requirements Defined</span>
+                              <p className="text-[10px] text-slate-400 font-medium max-w-xs leading-relaxed uppercase tracking-wide">
+                                There are no checklist requirements configured under "{activeCategoryTab}" yet.
+                              </p>
+                              <button
+                                onClick={() => setDocModal({
+                                  isOpen: true,
+                                  id: null,
+                                  document_name: '',
+                                  category_group: activeCategoryTab,
+                                  is_mandatory: true,
+                                  access_configs: [{ domain_id: '', category_id: '', value_id: '' }]
+                                })}
+                                className="mt-3 px-4 py-2.5 bg-slate-800 hover:bg-black text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all shadow-md active:scale-95"
+                              >
+                                Configure A Document
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    }
+                    
+                    return activeDocs.map(doc => (
+                      <tr key={doc.id} className="hover:bg-slate-50/30 transition-colors group bg-white">
+                        <td className="py-2 pl-6 pr-4">
+                          <span className="text-xs font-black text-slate-700 uppercase tracking-tight group-hover:text-emerald-600 transition-colors">
+                            {cleanDocumentName(doc.document_name)}
                           </span>
                         </td>
-                        <td className="p-5 text-center">
+                        <td className="py-2 px-4 text-center">
                           <button
                             onClick={() => toggleDocMandatory(doc)}
                             className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 ease-in-out ${doc.is_mandatory ? 'bg-emerald-500' : 'bg-slate-300'}`}
@@ -1696,7 +1904,7 @@ const MasterManagement = ({ user }) => {
                             <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${doc.is_mandatory ? 'translate-x-2' : '-translate-x-2'}`} />
                           </button>
                         </td>
-                        <td className="p-5">
+                        <td className="py-2 px-4">
                           <MultiDomainDropdown
                             domains={data}
                             value={doc.access_configs.map(c => data.find(d => Number(d.id) === Number(c.domain_id))?.name).filter(Boolean).join(", ")}
@@ -1704,181 +1912,295 @@ const MasterManagement = ({ user }) => {
                             className="max-w-xs"
                           />
                         </td>
-                        <td className="p-5 text-right">
-                          <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <td className="py-2 text-right pr-6 pl-4">
+                          <div className="flex items-center justify-end gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button
                               onClick={() => openEditDocModal(doc)}
-                              className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-all"
+                              className="p-1.5 text-blue-500 hover:bg-blue-50 rounded-lg transition-all"
                               title="Edit"
                             >
-                              <Edit3 size={16} />
+                              <Edit3 size={14} />
                             </button>
                             <button
                               onClick={() => deleteDocument(doc.id)}
-                              className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-all"
+                              className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-all"
                               title="Delete"
                             >
-                              <Trash2 size={16} />
+                              <Trash2 size={14} />
                             </button>
                           </div>
                         </td>
                       </tr>
-                    ))
-                  )}
+                    ));
+                  })()}
                 </tbody>
               </table>
             </div>
-            
-            {/* Pagination Component */}
-            {filteredDocuments.length > 0 && (
-              <div className="p-4 border-t border-slate-50 bg-slate-50/30">
-                <Pagination
-                  stats={{ currentPage: docPage, totalPages: docTotalPages }}
-                  onPageChange={(newPage) => setDocPage(newPage)}
-                  pageSize={docItemsPerPage}
-                  pageSizeValue={docItemsPerPageValue}
-                  onPageSizeChange={(val) => {
-                    setDocItemsPerPageValue(val);
-                    if (val !== 'all') setDocItemsPerPage(val);
-                    setDocPage(1);
-                  }}
-                  pageSizeOptions={[10, 20, 50, 100, 'all']}
-                />
-              </div>
-            )}
           </div>
         </div>
       )}
 
-      {activeTab === 'manage_mail_id' && (
-        <div className="space-y-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
-            <h3 className="text-sm font-black text-slate-800 uppercase tracking-tight mb-4 flex items-center gap-2">
-              <Plus size={16} className="text-rose-500" /> Add Managed Email ID
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-400 uppercase ml-1">Label (e.g. Sales Team)</label>
-                <input
-                  className="w-full p-3 border rounded-xl text-sm font-bold bg-slate-50 focus:ring-4 ring-rose-500/5 transition-all outline-none"
-                  placeholder="Recipient Label"
-                  value={newSystemEmail.label}
-                  onChange={e => setNewSystemEmail({ ...newSystemEmail, label: e.target.value })}
-                />
+      {activeTab === 'mail_management' && (
+        <div className="space-y-12">
+          {isSuperAdmin && (
+            <div className="space-y-6">
+              <div className="flex items-center gap-3 px-2 border-l-4 border-rose-500 bg-rose-50/50 py-2 rounded-r-xl">
+                <Database size={20} className="text-rose-600" />
+                <h2 className="text-lg font-black text-slate-800 uppercase tracking-tight">System Mail Management</h2>
               </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-400 uppercase ml-1">Email Address</label>
-                <input
-                  className="w-full p-3 border rounded-xl text-sm font-bold bg-slate-50 focus:ring-4 ring-rose-500/5 transition-all outline-none"
-                  placeholder="recipient@example.com"
-                  value={newSystemEmail.email}
-                  onChange={e => setNewSystemEmail({ ...newSystemEmail, email: e.target.value })}
-                />
+              
+              <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <h3 className="text-sm font-black text-slate-800 uppercase tracking-tight mb-4 flex items-center gap-2">
+                  <Plus size={16} className="text-rose-500" /> Add Managed Email ID
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase ml-1">Label (e.g. Sales Team)</label>
+                    <input
+                      className="w-full p-3 border rounded-xl text-sm font-bold bg-slate-50 focus:ring-4 ring-rose-500/5 transition-all outline-none"
+                      placeholder="Recipient Label"
+                      value={newSystemEmail.label}
+                      onChange={e => setNewSystemEmail({ ...newSystemEmail, label: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase ml-1">Email Address</label>
+                    <input
+                      className="w-full p-3 border rounded-xl text-sm font-bold bg-slate-50 focus:ring-4 ring-rose-500/5 transition-all outline-none"
+                      placeholder="recipient@example.com"
+                      value={newSystemEmail.email}
+                      onChange={e => setNewSystemEmail({ ...newSystemEmail, email: e.target.value })}
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      onClick={addSystemEmail}
+                      className="w-full bg-slate-800 text-white p-3 rounded-xl hover:bg-black transition-all font-bold flex items-center justify-center gap-2"
+                    >
+                      <Plus size={18} /> ADD EMAIL
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div className="flex items-end">
-                <button
-                  onClick={addSystemEmail}
-                  className="w-full bg-slate-800 text-white p-3 rounded-xl hover:bg-black transition-all font-bold flex items-center justify-center gap-2"
-                >
-                  <Plus size={18} /> ADD EMAIL
-                </button>
-              </div>
-            </div>
-          </div>
 
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="p-4 bg-slate-50 border-b flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <Mail size={16} className="text-slate-400" />
-                <h3 className="text-xs font-black text-slate-600 uppercase tracking-widest">Managed Mail List</h3>
-              </div>
-              <span className="text-[10px] font-bold text-slate-400 uppercase">{systemEmails.length} Records</span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50/50">
-                    <th className="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b">Label</th>
-                    <th className="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b">Email Address</th>
-                    <th className="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b text-center">Status</th>
-                    <th className="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b text-center">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {systemEmails.length === 0 ? (
-                    <tr>
-                      <td colSpan="4" className="p-10 text-center text-slate-400 font-bold uppercase text-xs italic">
-                        No managed emails found. Add your first recipient above.
-                      </td>
-                    </tr>
-                  ) : (
-                    systemEmails.map((email) => {
-                      const isEditing = editingSystemEmail?.id === email.id;
-                      return (
-                        <tr key={email.id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="p-4">
-                            {isEditing ? (
-                              <input
-                                className="w-full p-2 border rounded-lg text-sm font-bold bg-white"
-                                value={editingSystemEmail.label}
-                                onChange={e => setEditingSystemEmail({ ...editingSystemEmail, label: e.target.value })}
-                              />
-                            ) : (
-                              <span className="text-sm font-bold text-slate-700">{email.label}</span>
-                            )}
-                          </td>
-                          <td className="p-4">
-                            {isEditing ? (
-                              <input
-                                className="w-full p-2 border rounded-lg text-sm font-bold bg-white"
-                                value={editingSystemEmail.email}
-                                onChange={e => setEditingSystemEmail({ ...editingSystemEmail, email: e.target.value })}
-                              />
-                            ) : (
-                              <span className="text-sm text-slate-500 font-medium">{email.email}</span>
-                            )}
-                          </td>
-                          <td className="p-4 text-center">
-                            {isEditing ? (
-                              <select
-                                className="p-2 border rounded-lg text-xs font-bold"
-                                value={editingSystemEmail.is_active}
-                                onChange={e => setEditingSystemEmail({ ...editingSystemEmail, is_active: Number(e.target.value) })}
-                              >
-                                <option value={1}>ACTIVE</option>
-                                <option value={0}>INACTIVE</option>
-                              </select>
-                            ) : (
-                              <span className={`px-2 py-1 rounded text-[10px] font-black uppercase ${Number(email.is_active) === 1 ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>
-                                {Number(email.is_active) === 1 ? 'Active' : 'Inactive'}
-                              </span>
-                            )}
-                          </td>
-                          <td className="p-4 text-center">
-                            <div className="flex items-center justify-center gap-3">
-                              {isEditing ? (
-                                <>
-                                  <button onClick={saveSystemEmail} className="text-emerald-600 hover:scale-110 transition-transform"><Save size={16} /></button>
-                                  <button onClick={() => setEditingSystemEmail(null)} className="text-slate-400 hover:scale-110 transition-transform"><X size={16} /></button>
-                                </>
-                              ) : (
-                                <>
-                                  <button onClick={() => setEditingSystemEmail({ ...email })} className="text-blue-500 hover:scale-110 transition-transform"><Edit3 size={16} /></button>
-                                  <button onClick={() => deleteSystemEmail(email.id)} className="text-red-500 hover:scale-110 transition-transform"><Trash2 size={16} /></button>
-                                </>
-                              )}
-                            </div>
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="p-4 bg-slate-50 border-b flex justify-between items-center">
+                  <div className="flex items-center gap-2">
+                    <Mail size={16} className="text-slate-400" />
+                    <h3 className="text-xs font-black text-slate-600 uppercase tracking-widest">Managed Mail List</h3>
+                  </div>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">{systemEmails.length} Records</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50/50">
+                        <th className="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b">Label</th>
+                        <th className="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b">Email Address</th>
+                        <th className="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b text-center">Status</th>
+                        <th className="p-4 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b text-center">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {systemEmails.length === 0 ? (
+                        <tr>
+                          <td colSpan="4" className="p-10 text-center text-slate-400 font-bold uppercase text-xs italic">
+                            No managed emails found. Add your first recipient above.
                           </td>
                         </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                      ) : (
+                        systemEmails.map((email) => {
+                          const isEditing = editingSystemEmail?.id === email.id;
+                          return (
+                            <tr key={email.id} className="hover:bg-slate-50/50 transition-colors">
+                              <td className="p-4">
+                                {isEditing ? (
+                                  <input
+                                    className="w-full p-2 border rounded-lg text-sm font-bold bg-white"
+                                    value={editingSystemEmail.label}
+                                    onChange={e => setEditingSystemEmail({ ...editingSystemEmail, label: e.target.value })}
+                                  />
+                                ) : (
+                                  <span className="text-sm font-bold text-slate-700">{email.label}</span>
+                                )}
+                              </td>
+                              <td className="p-4">
+                                {isEditing ? (
+                                  <input
+                                    className="w-full p-2 border rounded-lg text-sm font-bold bg-white"
+                                    value={editingSystemEmail.email}
+                                    onChange={e => setEditingSystemEmail({ ...editingSystemEmail, email: e.target.value })}
+                                  />
+                                ) : (
+                                  <span className="text-sm text-slate-500 font-medium">{email.email}</span>
+                                )}
+                              </td>
+                              <td className="p-4 text-center">
+                                {isEditing ? (
+                                  <select
+                                    className="p-2 border rounded-lg text-xs font-bold"
+                                    value={editingSystemEmail.is_active}
+                                    onChange={e => setEditingSystemEmail({ ...editingSystemEmail, is_active: e.target.value })}
+                                  >
+                                    <option value="1">Active</option>
+                                    <option value="0">Inactive</option>
+                                  </select>
+                                ) : (
+                                  <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${Number(email.is_active) === 1 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                                    {Number(email.is_active) === 1 ? 'Active' : 'Inactive'}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-4">
+                                <div className="flex items-center justify-center gap-2">
+                                  {isEditing ? (
+                                    <>
+                                      <button onClick={saveSystemEmail} className="p-2 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 transition-all"><Save size={16} /></button>
+                                      <button onClick={() => setEditingSystemEmail(null)} className="p-2 bg-slate-50 text-slate-600 rounded-lg hover:bg-slate-100 transition-all"><X size={16} /></button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <button onClick={() => setEditingSystemEmail(email)} className="p-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-all"><Edit3 size={16} /></button>
+                                      <button onClick={() => deleteSystemEmail(email.id)} className="p-2 bg-rose-50 text-rose-600 rounded-lg hover:bg-rose-100 transition-all"><Trash2 size={16} /></button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
+
+          {(user?.user_type === 'AGENT' || user?.user_type === 'FRANCHISE' || isSuperAdmin) && (
+            <div className="space-y-6">
+              <div className="flex items-center gap-3 px-2 border-l-4 border-orange-500 bg-orange-50/50 py-2 rounded-r-xl">
+                <Users size={20} className="text-orange-600" />
+                <h2 className="text-lg font-black text-slate-800 uppercase tracking-tight">Agent Mail Management</h2>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+                <div className="bg-blue-50 border-l-4 border-blue-400 p-4 mb-6">
+                  <div className="flex">
+                    <div className="flex-shrink-0">
+                      <Mail className="h-5 w-5 text-blue-400" />
+                    </div>
+                    <div className="ml-3">
+                      <p className="text-xs text-blue-700 font-bold uppercase tracking-widest">
+                        Note: <span className="font-black">bluestoneocs@gmail.com</span> is a hardcoded default recipient and will always be included in all communications.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-col md:flex-row gap-3">
+                  {isSuperAdmin && (
+                    <select
+                      value={selectedAgentCompany}
+                      onChange={(e) => setSelectedAgentCompany(e.target.value)}
+                      className="p-2.5 border rounded-xl text-sm font-bold bg-slate-50 focus:ring-4 ring-orange-500/10 outline-none transition-all w-full md:w-1/3"
+                    >
+                      <option value="all">ALL COMPANIES</option>
+                      <option value="Bluestone">BLUESTONE (MAIN)</option>
+                      {agentCompanies.map(comp => (
+                        <option key={comp} value={comp}>{comp.toUpperCase()}</option>
+                      ))}
+                    </select>
+                  )}
+                  <input
+                    className="flex-1 p-2.5 border rounded-xl text-sm focus:ring-4 ring-orange-500/10 outline-none transition-all"
+                    placeholder="Enter email address to receive notifications..."
+                    value={newAgentEmail}
+                    onChange={(e) => setNewAgentEmail(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && addAgentEmail()}
+                  />
+                  <button
+                    type="button"
+                    onClick={addAgentEmail}
+                    className="bg-orange-600 text-white rounded-xl text-sm font-black px-6 py-2.5 hover:bg-orange-700 transition-all shadow-lg shadow-orange-100 uppercase tracking-widest whitespace-nowrap"
+                  >
+                    Add Recipient
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm">
+                <div className="p-4 bg-slate-900 text-white text-[10px] font-black uppercase tracking-[0.2em] flex justify-between items-center">
+                  <span>Your Email Notification List</span>
+                  {isSuperAdmin && (
+                    <span className="text-orange-400">
+                      {selectedAgentCompany === 'all' ? 'All Companies' : selectedAgentCompany.toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-50 text-slate-500 text-[10px] font-black uppercase border-b">
+                      <tr>
+                        <th className="p-4 w-[10%]">#</th>
+                        {isSuperAdmin && <th className="p-4">Company</th>}
+                        <th className="p-4">Email Recipient</th>
+                        <th className="p-4 w-[15%] text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr className="bg-slate-50/50 italic">
+                        <td className="p-4 text-xs font-bold text-slate-500">0</td>
+                        {isSuperAdmin && (
+                          <td className="p-4 text-[10px] font-black text-slate-400 uppercase">System Default</td>
+                        )}
+                        <td className="p-4">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-black text-slate-400 tracking-tight">bluestoneocs@gmail.com</span>
+                            <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[8px] font-black">Core Default</span>
+                          </div>
+                        </td>
+                        <td className="p-4 text-right">
+                          <span className="text-[10px] font-black text-slate-300 tracking-widest italic">Permanent</span>
+                        </td>
+                      </tr>
+                      {agentEmails.length === 0 ? (
+                        <tr>
+                          <td colSpan={isSuperAdmin ? 4 : 3} className="p-10 text-center text-slate-400 font-bold uppercase tracking-[0.2em] text-xs">
+                            No additional recipients added
+                          </td>
+                        </tr>
+                      ) : (
+                        agentEmails.map((email, idx) => (
+                          <tr key={email.id} className="hover:bg-slate-50 transition-colors group">
+                            <td className="p-4 text-xs font-bold text-slate-500">{idx + 1}</td>
+                            {isSuperAdmin && (
+                              <td className="p-4 text-[10px] font-black text-slate-500">{email.company_name}</td>
+                            )}
+                            <td className="p-4">
+                              <span className="text-sm font-black text-slate-700 tracking-tight group-hover:text-orange-600 transition-colors">{email.email}</span>
+                            </td>
+                            <td className="p-4 text-right">
+                              <button
+                                onClick={() => deleteAgentEmail(email.id)}
+                                className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-all"
+                                title="Remove"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
+
+
 
       {domainEditModal.isOpen && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[999] p-4 backdrop-blur-sm">
@@ -2021,7 +2343,7 @@ const MasterManagement = ({ user }) => {
             </div>
 
             <div className="p-6 space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="space-y-2">
                   <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Document Name</label>
                   <input
@@ -2031,9 +2353,29 @@ const MasterManagement = ({ user }) => {
                     onChange={e => setDocModal({ ...docModal, document_name: e.target.value })}
                   />
                 </div>
+                
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Category Group</label>
+                  <select
+                    className="w-full p-3 border rounded-xl bg-slate-50 text-sm font-bold focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all cursor-pointer"
+                    value={docModal.category_group || 'Other Documents'}
+                    onChange={e => setDocModal({ ...docModal, category_group: e.target.value })}
+                  >
+                    <option value="Personal ID">Personal ID</option>
+                    <option value="Educational Documents">Educational Documents</option>
+                    <option value="Financial/Bank Documents">Financial/Bank Documents</option>
+                    <option value="Affidavit Documents">Affidavit Documents</option>
+                    <option value="Offer & CAS Documents">Offer & CAS Documents</option>
+                    <option value="Payment Receipts/TT Copy">Payment Receipts/TT Copy</option>
+                    <option value="Previous Visa History">Previous Visa History</option>
+                    <option value="Visa Filed Document">Visa Filed Document</option>
+                    <option value="Other Documents">Other Documents</option>
+                  </select>
+                </div>
+
                 <div className="space-y-2">
                   <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Requirement Type</label>
-                  <div className="flex items-center gap-4 p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <div className="flex items-center gap-4 p-3 bg-slate-50 rounded-xl border border-slate-100 h-[48px]">
                     <label className="flex items-center gap-2 cursor-pointer group">
                       <input
                         type="checkbox"
@@ -2081,6 +2423,7 @@ const MasterManagement = ({ user }) => {
           </div>
         </div>
       )}
+
     </div>
   );
 };

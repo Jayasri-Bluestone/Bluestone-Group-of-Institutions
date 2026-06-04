@@ -4,7 +4,7 @@ import {
     Users, PhoneCall, GraduationCap, XCircle,
     AlertCircle,
     Calendar, Filter, RefreshCcw,
-    ChevronUp, ChevronDown, BarChart3, TrendingUp
+    ChevronUp, ChevronDown, BarChart3, TrendingUp, UserX
 } from 'lucide-react';
 import {
     AreaChart,
@@ -20,17 +20,20 @@ import {
 import LoadingScreen from '../Layout/LoadingScreen';
 import Pagination from '../Layout/Pagination';
 import { API_BASE_URL_PORTAL } from '../../../apiConfig';
+import SEO from '../../SEO';
 
-const Dashboard = ({ user }) => {
+const Dashboard = ({ user, onLeadClick }) => {
     const navigate = useNavigate();
 
     const [stats, setStats] = useState({
         totalEnquiry: 0, totalFollowup: 0, totalEnrolled: 0,
         totalPending: 0,
         totalInvalid: 0,
+        totalDropped: 0,
         todayEnquiry: 0, todayFollowup: 0, todayEnrolled: 0,
         todayPending: 0,
-        todayInvalid: 0
+        todayInvalid: 0,
+        todayDropped: 0
     });
     const [todayLeads, setTodayLeads] = useState([]);
     const [statusLeads, setStatusLeads] = useState([]);
@@ -42,6 +45,21 @@ const Dashboard = ({ user }) => {
     const [hasInitialLoaded, setHasInitialLoaded] = useState(false);
     const [allStaff, setAllStaff] = useState([]);
     const [selectedStaffId, setSelectedStaffId] = useState('All');
+    const [sourceTypeFilter, setSourceTypeFilter] = useState('All');
+    const [appliedSourceTypeFilter, setAppliedSourceTypeFilter] = useState('All');
+    const [companyFilter, setCompanyFilter] = useState('All');
+    const [appliedCompanyFilter, setAppliedCompanyFilter] = useState('All');
+    const [agentCompanies, setAgentCompanies] = useState([]);
+    const [financialStats, setFinancialStats] = useState([]);
+    const [isFinExpanded, setIsFinExpanded] = useState(true);
+    const [finLeadsModal, setFinLeadsModal] = useState(false);
+    const [finLeadsDomain, setFinLeadsDomain] = useState('All');
+    const [finLeadsPayFilter, setFinLeadsPayFilter] = useState('All');
+    const [finLeadsData, setFinLeadsData] = useState([]);
+    const [finLeadsTotal, setFinLeadsTotal] = useState(0);
+    const [finLeadsPage, setFinLeadsPage] = useState(1);
+    const [finLeadsLoading, setFinLeadsLoading] = useState(false);
+    const FIN_LEADS_LIMIT = 20;
 
     // Helper to get today's date in IST (YYYY-MM-DD)
     const getISTDateStr = () => {
@@ -54,6 +72,16 @@ const Dashboard = ({ user }) => {
     };
 
     const istToday = getISTDateStr();
+
+    // Financial Analytics Timeframe States
+    const [finTimeframe, setFinTimeframe] = useState('all');
+    const [finDate, setFinDate] = useState(istToday);
+    const [finStartDate, setFinStartDate] = useState(() => {
+        const d = new Date();
+        d.setDate(d.getDate() - 30);
+        return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    });
+    const [finEndDate, setFinEndDate] = useState(istToday);
 
     const [trendRange, setTrendRange] = useState('day');
     const [trendData, setTrendData] = useState([]);
@@ -74,6 +102,7 @@ const Dashboard = ({ user }) => {
     const [appliedTrendEndDate, setAppliedTrendEndDate] = useState(istToday);
     const [appliedStaffId, setAppliedStaffId] = useState('All');
     // Global filter already has appliedGlobalFilter state
+    // Source/Company filters also have applied states above
 
     // Pagination States
     const [todayPage, setTodayPage] = useState(1);
@@ -98,6 +127,7 @@ const Dashboard = ({ user }) => {
     const isSuperAdmin = getTier(user) === 'SUPER_ADMIN';
     const isAdminTier = getTier(user) === 'ADMIN' || isSuperAdmin;
     const isStaffUser = getTier(user) === 'STAFF';
+    const isAgent = user?.user_type === 'AGENT' || String(user?.role || '').toLowerCase().includes('agent');
 
     const getUserDomains = (domainStr) => {
         if (!domainStr) return [];
@@ -130,35 +160,56 @@ const Dashboard = ({ user }) => {
             user?.domain ||
             '';
         if (!lead?.id) return;
-        const slug = getSlug(leadDomain);
-        const status = String(lead.status || '').trim().toLowerCase();
-        let viewQuery = '?view=all';
-        if (status === 'follow up') viewQuery = '?view=lead-status';
-        else if (status.includes('waiting')) viewQuery = '?view=waiting';
-        else if (status === 'invalid') viewQuery = '?view=invalid';
-        else if (status === 'dropped') viewQuery = '?view=dropped';
-        else if (status === 'enrolled') viewQuery = `?view=lead-status&status=${encodeURIComponent('Enrolled')}`;
 
-        navigate(`/portal/domain/${slug}${viewQuery}`, {
-            state: { 
-                focusLeadId: lead.id,
-                focusLeadCode: lead.lead_code || lead.id 
-            },
-        });
+        const leadCode = lead.lead_code || lead.id;
+
+        if (String(leadDomain).toLowerCase().trim() === 'bgi') {
+            navigate('/portal/bgi/all-enquiry', {
+                state: {
+                    focusLeadId: lead.id,
+                    focusLeadCode: leadCode
+                }
+            });
+        } else {
+            const slug = getSlug(leadDomain);
+            const status = String(lead.status || '').trim().toLowerCase();
+            let viewQuery = '?view=all';
+            if (status === 'follow up') viewQuery = '?view=lead-status';
+            else if (status.includes('waiting')) viewQuery = '?view=waiting';
+            else if (status === 'invalid') viewQuery = '?view=invalid';
+            else if (status === 'dropped') viewQuery = '?view=dropped';
+            else if (status === 'enrolled') viewQuery = `?view=lead-status&status=${encodeURIComponent('Enrolled')}`;
+
+            navigate(`/portal/domain/${slug}${viewQuery}`, {
+                state: { 
+                    focusLeadId: lead.id,
+                    focusLeadCode: leadCode 
+                },
+            });
+        }
     };
 
     const handleCardClick = (cardType, isPeriodPerformance = false) => {
-        // 1. Determine if we use the Global BGI route or the Local Domain route
-        const useGlobalBgi = isSuperAdmin || (isAdminTier && hasMultipleDomains) || (isStaffUser && userDomainsList.length > 1);
-        const slug = getSlug(user.domain);
+        // 1. Determine if we use the Global BGI route or a specific Domain route
+        const specificDomainSelected = appliedGlobalFilter && appliedGlobalFilter !== 'All';
+        const useGlobalBgi = !specificDomainSelected && (isSuperAdmin || (isAdminTier && hasMultipleDomains) || (isStaffUser && userDomainsList.length > 1));
+        
+        const activeDomain = specificDomainSelected ? appliedGlobalFilter : user.domain;
+        const slug = getSlug(activeDomain);
 
-        // 2. Build common query params (Domain/Staff filters)
-        // Use applied filters to match dashboard data
-        const domainParam = (isSuperAdmin || (isAdminTier && hasMultipleDomains)) && appliedGlobalFilter !== 'All'
+        // 2. Build common query params
+        // Don't need domainParam if we're going to a specific domain page, but BGI global needs it
+        const domainParam = useGlobalBgi && appliedGlobalFilter !== 'All'
             ? `domain=${encodeURIComponent(appliedGlobalFilter)}`
             : '';
         const staffParam = appliedStaffId && appliedStaffId !== 'All'
             ? `assignedTo=${encodeURIComponent(appliedStaffId)}`
+            : '';
+        const sourceParam = appliedSourceTypeFilter && appliedSourceTypeFilter !== 'All'
+            ? `source_type=${encodeURIComponent(appliedSourceTypeFilter)}`
+            : '';
+        const companyParam = appliedCompanyFilter && appliedCompanyFilter !== 'All'
+            ? `company_name=${encodeURIComponent(appliedCompanyFilter)}`
             : '';
 
         // 3. Add Period Filters
@@ -173,8 +224,6 @@ const Dashboard = ({ user }) => {
             } else if (appliedTrendRange === 'custom') {
                 periodParams = `startDate=${appliedTrendStartDate}&endDate=${appliedTrendEndDate}`;
             } else {
-                // For week, month, year - dashboard handles these as ranges ending today
-                // We'll calculate the relative start date or pass a range
                 const today = new Date(istToday);
                 let start = new Date(istToday);
                 if (appliedTrendRange === 'week') start.setDate(today.getDate() - 7);
@@ -187,7 +236,7 @@ const Dashboard = ({ user }) => {
         }
 
         const buildQuery = (existingParams = []) => {
-            const all = [...existingParams, domainParam, staffParam, periodParams].filter(Boolean).join('&');
+            const all = [...existingParams, domainParam, staffParam, sourceParam, companyParam, periodParams].filter(Boolean).join('&');
             return all ? `?${all}` : '';
         };
 
@@ -198,16 +247,17 @@ const Dashboard = ({ user }) => {
             else if (cardType === 'totalEnrolled') navigate(`/portal/bgi/payment-status${buildQuery()}`);
             else if (cardType === 'totalPending') navigate(`/portal/bgi/waiting-confirmation${buildQuery()}`);
             else if (cardType === 'totalInvalid') navigate(`/portal/bgi/invalid-enquiries${buildQuery()}`);
+            else if (cardType === 'totalDropped') navigate(`/portal/bgi/dropped-leads${buildQuery()}`);
         } else {
-            // Single Domain Staff Route
+            // Single Domain or Specific Domain Selected
             let view = 'all';
-            let extra = [];
             if (cardType === 'totalFollowup') view = 'lead-status';
-            else if (cardType === 'totalEnrolled') { view = 'payment'; }
+            else if (cardType === 'totalEnrolled') view = 'payment';
             else if (cardType === 'totalPending') view = 'waiting';
             else if (cardType === 'totalInvalid') view = 'invalid';
+            else if (cardType === 'totalDropped') view = 'dropped';
 
-            navigate(`/portal/domain/${slug}${buildQuery(['view=' + view, ...extra])}`);
+            navigate(`/portal/domain/${slug}${buildQuery(['view=' + view])}`);
         }
     };
 
@@ -243,7 +293,8 @@ const Dashboard = ({ user }) => {
 
                 if (isSuperAdmin) {
                     setDomains(domainNames);
-                } else if (hasMultipleDomains) {
+                } else if (isAdminTier) {
+                    // For Admin/Staff, only show domains they are assigned to
                     const filtered = domainNames.filter(d => userDomainsList.includes(d));
                     setDomains(filtered);
                 }
@@ -255,13 +306,33 @@ const Dashboard = ({ user }) => {
     }, [isSuperAdmin, isAdminTier, hasMultipleDomains, user.domain]);
 
     useEffect(() => {
+        if (isSuperAdmin) {
+            const fetchAgentCompanies = async () => {
+                try {
+                    const res = await fetch(`${API_BASE_URL_PORTAL}/api/master/agent-companies`, {
+                        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                    });
+                    if (res.ok) {
+                        const json = await res.json();
+                        setAgentCompanies(json || []);
+                    }
+                } catch (err) {
+                    console.error("Failed to fetch agent companies", err);
+                }
+            };
+            fetchAgentCompanies();
+        }
+    }, [isSuperAdmin]);
+
+    useEffect(() => {
         const fetchStaffList = async () => {
             if (!user) return; 
             try {
-                // For non-super admins, the backend already handles filtering by their authorized domains.
-                // We pass the currently selected domain filter if available.
-                const domainParam = (isSuperAdmin || hasMultipleDomains) ? appliedGlobalFilter : (user.domain || 'All');
-                const res = await fetch(`${API_BASE_URL_PORTAL}/api/dashboard/staff-list?domain=${encodeURIComponent(domainParam)}`, {
+                const domainParam = (isSuperAdmin || hasMultipleDomains) ? globalFilter : (user.domain || 'All');
+                const sourceParam = sourceTypeFilter !== 'All' ? `&source_type=${encodeURIComponent(sourceTypeFilter)}` : '';
+                const companyParam = companyFilter !== 'All' ? `&company_name=${encodeURIComponent(companyFilter)}` : '';
+                
+                const res = await fetch(`${API_BASE_URL_PORTAL}/api/dashboard/staff-list?domain=${encodeURIComponent(domainParam)}${sourceParam}${companyParam}`, {
                     headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
                 });
                 const data = await res.json();
@@ -271,7 +342,7 @@ const Dashboard = ({ user }) => {
             }
         };
         fetchStaffList();
-    }, [isSuperAdmin, appliedGlobalFilter, user, hasMultipleDomains]);
+    }, [isSuperAdmin, globalFilter, user, hasMultipleDomains, sourceTypeFilter, companyFilter]);
 
     const fetchMetric = useCallback(async (timeframe, type, domain, staffId, date, startDate, endDate) => {
         try {
@@ -333,13 +404,23 @@ const Dashboard = ({ user }) => {
                 timeframe: dashboardTimeframe,
                 date: appliedTrendHistoryDate,
                 startDate: appliedTrendStartDate,
-                endDate: appliedTrendEndDate
+                endDate: appliedTrendEndDate,
+                source_type: appliedSourceTypeFilter,
+                company_name: appliedCompanyFilter
             });
 
             const statsRes = await fetch(`${API_BASE_URL_PORTAL}/api/dashboard/stats-bulk?${statsParams.toString()}`, {
                 headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
             });
+            if (!statsRes.ok) {
+                console.error("Failed to fetch dashboard stats:", statsRes.status);
+                return;
+            }
             const statsData = await statsRes.json();
+            if (!statsData || !statsData.totals || !statsData.periods) {
+                console.error("Invalid stats data format received:", statsData);
+                return;
+            }
 
             setStats({
                 totalEnquiry: statsData.totals.enquiry,
@@ -347,11 +428,13 @@ const Dashboard = ({ user }) => {
                 totalEnrolled: statsData.totals.enrolled,
                 totalPending: statsData.totals.pending,
                 totalInvalid: statsData.totals.invalid,
+                totalDropped: statsData.totals.dropped || 0,
                 todayEnquiry: statsData.periods.enquiry,
                 todayFollowup: statsData.periods.followup,
                 todayEnrolled: statsData.periods.enrolled,
                 todayPending: statsData.periods.pending,
                 todayInvalid: statsData.periods.invalid,
+                todayDropped: statsData.periods.dropped || 0,
             });
 
             const listParams = new URLSearchParams({
@@ -360,7 +443,9 @@ const Dashboard = ({ user }) => {
                 timeframe: dashboardTimeframe,
                 date: appliedTrendHistoryDate,
                 startDate: appliedTrendStartDate,
-                endDate: appliedTrendEndDate
+                endDate: appliedTrendEndDate,
+                source_type: appliedSourceTypeFilter,
+                company_name: appliedCompanyFilter
             });
             if (appliedStaffId && appliedStaffId !== 'All') listParams.append('userId', appliedStaffId);
 
@@ -376,7 +461,9 @@ const Dashboard = ({ user }) => {
                 timeframe: dashboardTimeframe,
                 date: appliedTrendHistoryDate,
                 startDate: appliedTrendStartDate,
-                endDate: appliedTrendEndDate
+                endDate: appliedTrendEndDate,
+                source_type: appliedSourceTypeFilter,
+                company_name: appliedCompanyFilter
             });
             if (appliedStaffId && appliedStaffId !== 'All') statusParams.append('userId', appliedStaffId);
 
@@ -385,6 +472,29 @@ const Dashboard = ({ user }) => {
             });
             const statusData = await statusRes.json();
             setStatusLeads(Array.isArray(statusData) ? statusData : []);
+
+            // Fetch domain-wise financial analytics (Super Admin only)
+            if (isSuperAdmin) {
+                try {
+                    const finParams = new URLSearchParams();
+                    if (finTimeframe !== 'all') {
+                        finParams.append('timeframe', finTimeframe);
+                        if (finTimeframe === 'history') {
+                            finParams.append('date', finDate);
+                        } else if (finTimeframe === 'custom') {
+                            finParams.append('startDate', finStartDate);
+                            finParams.append('endDate', finEndDate);
+                        }
+                    }
+                    const finRes = await fetch(`${API_BASE_URL_PORTAL}/api/dashboard/financial-stats?${finParams.toString()}`, {
+                        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                    });
+                    const finData = await finRes.json();
+                    setFinancialStats(Array.isArray(finData.data) ? finData.data : []);
+                } catch {
+                    setFinancialStats([]);
+                }
+            }
         } catch (err) {
             console.error("Dashboard refresh error:", err);
         } finally {
@@ -392,15 +502,58 @@ const Dashboard = ({ user }) => {
             setIsRefreshing(false);
             setHasInitialLoaded(true);
         }
-    }, [appliedGlobalFilter, fetchAllEnquiries, isSuperAdmin, hasMultipleDomains, user.domain, appliedStaffId, appliedTrendRange, appliedTrendHistoryDate, appliedTrendStartDate, appliedTrendEndDate]);
+    }, [appliedGlobalFilter, fetchAllEnquiries, isSuperAdmin, hasMultipleDomains, user.domain, appliedStaffId, appliedTrendRange, appliedTrendHistoryDate, appliedTrendStartDate, appliedTrendEndDate, appliedSourceTypeFilter, appliedCompanyFilter]);
+
+    const fetchFinLeads = useCallback(async (domain, payFilter, page) => {
+        setFinLeadsLoading(true);
+        try {
+            const params = new URLSearchParams({ page, limit: FIN_LEADS_LIMIT });
+            if (domain && domain !== 'All') params.append('domain', domain);
+            if (payFilter && payFilter !== 'All') params.append('payment_status', payFilter);
+            const res = await fetch(`${API_BASE_URL_PORTAL}/api/dashboard/financial-leads?${params.toString()}`, {
+                headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+            });
+            const json = await res.json();
+            setFinLeadsData(Array.isArray(json.data) ? json.data : []);
+            setFinLeadsTotal(json.total || 0);
+        } catch {
+            setFinLeadsData([]);
+            setFinLeadsTotal(0);
+        } finally {
+            setFinLeadsLoading(false);
+        }
+    }, []);
+
+    const openFinLeadsModal = (domain, payFilter = 'All') => {
+        setFinLeadsDomain(domain);
+        setFinLeadsPayFilter(payFilter);
+        setFinLeadsPage(1);
+        setFinLeadsModal(true);
+        fetchFinLeads(domain, payFilter, 1);
+    };
+
+    const formatCurrency = (val) => `₹${Number(val || 0).toLocaleString('en-IN')}`;
+
+    const payStatusColor = (ps) => {
+        const s = String(ps || '').toLowerCase().trim();
+        if (s === 'full payment') return 'bg-emerald-100 text-emerald-700';
+        if (s === 'partial payment') return 'bg-amber-100 text-amber-700';
+        if (s === 'advance payment') return 'bg-blue-100 text-blue-700';
+        if (s === 'fully refund') return 'bg-purple-100 text-purple-700';
+        if (s === 'no fee') return 'bg-slate-100 text-slate-500';
+        return 'bg-red-50 text-red-500'; // Pending payment / unknown
+    };
 
     const fetchTrendData = useCallback(async () => {
+
         setIsTrendLoading(true);
         const domain = (isSuperAdmin || hasMultipleDomains) ? appliedGlobalFilter : user.domain;
         try {
             const tzOffset = new Date().getTimezoneOffset();
             let url = `${API_BASE_URL_PORTAL}/api/dashboard/enquiry-trends?range=${appliedTrendRange}&domain=${domain}&tzOffset=${tzOffset}`;
             if (appliedStaffId && appliedStaffId !== 'All') url += `&userId=${appliedStaffId}`;
+            if (appliedSourceTypeFilter !== 'All') url += `&source_type=${appliedSourceTypeFilter}`;
+            if (appliedCompanyFilter !== 'All') url += `&company_name=${appliedCompanyFilter}`;
 
             if (appliedTrendRange === 'custom') {
                 url += `&startDate=${appliedTrendStartDate}&endDate=${appliedTrendEndDate}`;
@@ -421,7 +574,7 @@ const Dashboard = ({ user }) => {
         } finally {
             setIsTrendLoading(false);
         }
-    }, [appliedTrendRange, appliedTrendStartDate, appliedTrendEndDate, appliedTrendHistoryDate, appliedGlobalFilter, isSuperAdmin, user.domain, appliedStaffId]);
+    }, [appliedTrendRange, appliedTrendStartDate, appliedTrendEndDate, appliedTrendHistoryDate, appliedGlobalFilter, isSuperAdmin, user.domain, appliedStaffId, appliedSourceTypeFilter, appliedCompanyFilter]);
 
     useEffect(() => {
         fetchTrendData();
@@ -434,6 +587,8 @@ const Dashboard = ({ user }) => {
         setAppliedTrendEndDate(trendEndDate);
         setAppliedStaffId(selectedStaffId);
         setAppliedGlobalFilter(globalFilter);
+        setAppliedSourceTypeFilter(sourceTypeFilter);
+        setAppliedCompanyFilter(companyFilter);
     };
 
     const isFilterDirty =
@@ -442,18 +597,20 @@ const Dashboard = ({ user }) => {
         trendStartDate !== appliedTrendStartDate ||
         trendEndDate !== appliedTrendEndDate ||
         selectedStaffId !== appliedStaffId ||
-        globalFilter !== appliedGlobalFilter;
+        globalFilter !== appliedGlobalFilter ||
+        sourceTypeFilter !== appliedSourceTypeFilter ||
+        companyFilter !== appliedCompanyFilter;
 
     useEffect(() => {
         // Auto-fetch if NOT in custom range
         if (trendRange !== 'custom') {
             handleApplyFilters();
         }
-    }, [trendRange, trendHistoryDate, selectedStaffId, globalFilter]);
+    }, [trendRange, trendHistoryDate, selectedStaffId, globalFilter, sourceTypeFilter, companyFilter]);
 
     useEffect(() => {
         refreshDashboardData(false);
-    }, [refreshDashboardData, appliedGlobalFilter, appliedStaffId, appliedTrendRange, appliedTrendHistoryDate, appliedTrendStartDate, appliedTrendEndDate]);
+    }, [refreshDashboardData, appliedGlobalFilter, appliedStaffId, appliedTrendRange, appliedTrendHistoryDate, appliedTrendStartDate, appliedTrendEndDate, appliedSourceTypeFilter, appliedCompanyFilter]);
 
     useEffect(() => {
         const timer = setInterval(() => {
@@ -461,6 +618,35 @@ const Dashboard = ({ user }) => {
         }, AUTO_REFRESH_MS);
         return () => clearInterval(timer);
     }, [refreshDashboardData]);
+
+    // Refresh financial stats when timeframe changes
+    useEffect(() => {
+        if (isSuperAdmin) {
+            const fetchFinancialStats = async () => {
+                try {
+                    const finParams = new URLSearchParams();
+                    if (finTimeframe !== 'all') {
+                        finParams.append('timeframe', finTimeframe);
+                        if (finTimeframe === 'history') {
+                            finParams.append('date', finDate);
+                        } else if (finTimeframe === 'custom') {
+                            finParams.append('startDate', finStartDate);
+                            finParams.append('endDate', finEndDate);
+                        }
+                    }
+                    const finRes = await fetch(`${API_BASE_URL_PORTAL}/api/dashboard/financial-stats?${finParams.toString()}`, {
+                        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                    });
+                    const finData = await finRes.json();
+                    setFinancialStats(Array.isArray(finData.data) ? finData.data : []);
+                } catch (error) {
+                    console.error('Financial stats fetch error:', error);
+                    setFinancialStats([]);
+                }
+            };
+            fetchFinancialStats();
+        }
+    }, [finTimeframe, finDate, finStartDate, finEndDate, isSuperAdmin]);
 
     if (isLoading) {
         return <LoadingScreen message="Loading dashboard data..." fullPage={false} />;
@@ -502,47 +688,107 @@ const Dashboard = ({ user }) => {
     );
 
     return (
+        <>
         <div className="p-6 space-y-8 bg-slate-50 min-h-screen">
+            <SEO 
+                title="Dashboard" 
+                description="View real-time analytics, enquiries, and lead performance on your Bluestone Group of Institutions Portal dashboard."
+            />
             <header className="flex flex-col gap-6">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
                         <h1 className="text-2xl font-black text-slate-800 tracking-tight">Dashboard Control</h1>
-                        <p className="text-slate-500 font-medium text-xs uppercase tracking-widest">{user.name} • {user.role} • {user.domain}</p>
+                        <p className="text-slate-500 font-medium text-xs uppercase tracking-widest">
+                            {user.name} • {user.role} • {(() => {
+                                let domainStr = appliedGlobalFilter === 'All' ? (isSuperAdmin ? 'OVERALL PERFORMANCE' : (user.domain || 'MY ACCESS')) : appliedGlobalFilter;
+                                if (isAgent && user?.company_name && typeof domainStr === 'string' && domainStr !== 'OVERALL PERFORMANCE') {
+                                    return user.company_name;
+                                }
+                                return domainStr;
+                            })()}
+                        </p>
                     </div>
 
                     <div className="flex flex-nowrap items-center gap-3">
+                        {(isAdminTier && domains.length > 0) && (
+                            <div className="flex items-center gap-2 bg-white border border-slate-200 px-4 py-2 rounded-xl shadow-sm">
+                                <Filter size={14} className="text-slate-400" />
+                                <select
+                                    value={globalFilter}
+                                    onChange={(e) => {
+                                        setGlobalFilter(e.target.value);
+                                        setAppliedGlobalFilter(e.target.value);
+                                    }}
+                                    className="bg-transparent font-bold text-xs outline-none"
+                                >
+                                    {isSuperAdmin && <option value="All">All Domains</option>}
+                                    {!isSuperAdmin && domains.length > 0 && <option value="All">Assigned Domains</option>}
+                                    {domains.map((d) => <option key={d} value={d}>{d}</option>)}
+                                </select>
+                            </div>
+                        )}
+
+                        {isSuperAdmin && (
+                            <>
+                                <div className="flex items-center gap-2 bg-white border border-slate-200 px-4 py-2 rounded-xl shadow-sm">
+                                    <TrendingUp size={14} className="text-emerald-500" />
+                                    <select
+                                        value={sourceTypeFilter}
+                                        onChange={(e) => {
+                                            const val = e.target.value;
+                                            setSourceTypeFilter(val);
+                                            setAppliedSourceTypeFilter(val);
+                                            if (val !== 'Agent') {
+                                                setCompanyFilter('All');
+                                                setAppliedCompanyFilter('All');
+                                            }
+                                        }}
+                                        className="bg-transparent font-bold text-xs outline-none uppercase tracking-wider"
+                                    >
+                                        <option value="All">All Sources</option>
+                                        <option value="Own">Own</option>
+                                        <option value="Agent">Agent</option>
+                                        <option value="Franchise">Franchise</option>
+                                    </select>
+                                </div>
+
+                                {sourceTypeFilter === 'Agent' && (
+                                    <div className="flex items-center gap-2 bg-white border border-slate-200 px-4 py-2 rounded-xl shadow-sm animate-in fade-in slide-in-from-left-2 duration-300">
+                                        <Users size={14} className="text-orange-500" />
+                                        <select
+                                            value={companyFilter}
+                                            onChange={(e) => {
+                                                setCompanyFilter(e.target.value);
+                                                setAppliedCompanyFilter(e.target.value);
+                                            }}
+                                            className="bg-transparent font-bold text-xs outline-none uppercase tracking-wider"
+                                        >
+                                            <option value="All">All Companies</option>
+                                            {agentCompanies.map(c => (
+                                                <option key={c} value={c}>{c}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+                            </>
+                        )}
+
                         {/* Show Staff Filter for Admins and Super Admins, or if Staff list is explicitly populated (e.g. for team views) */}
                         {!isStaffUser && (
                             <div className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-2 rounded-xl shadow-sm">
                                 <Users size={14} className="text-blue-500" />
                                 <select
                                     value={selectedStaffId}
-                                    onChange={(e) => setSelectedStaffId(e.target.value)}
+                                    onChange={(e) => {
+                                        setSelectedStaffId(e.target.value);
+                                        setAppliedStaffId(e.target.value);
+                                    }}
                                     className="bg-transparent font-black text-[10px] outline-none uppercase tracking-wider min-w-[120px] cursor-pointer"
                                 >
                                     <option value="All">All Staff</option>
                                     {allStaff.map(s => (
                                         <option key={s.id} value={s.id}>{s.name} ({s.role})</option>
                                     ))}
-                                </select>
-                            </div>
-                        )}
-
-                        {(isSuperAdmin || hasMultipleDomains) && (
-                            <div className="flex items-center gap-2 bg-white border border-slate-200 px-4 py-2 rounded-xl shadow-sm">
-                                <Filter size={14} className="text-slate-400" />
-                                <select
-                                    value={globalFilter}
-                                    onChange={(e) => {
-                                        const selected = e.target.value;
-                                        setGlobalFilter(selected);
-                                        setAppliedGlobalFilter(selected);
-                                    }}
-                                    className="bg-transparent font-bold text-xs outline-none"
-                                >
-                                    {isSuperAdmin && <option value="All">All Domains</option>}
-                                    {!isSuperAdmin && domains.length > 1 && <option value="All">Assigned Domains</option>}
-                                    {domains.map((d) => <option key={d} value={d}>{d}</option>)}
                                 </select>
                             </div>
                         )}
@@ -656,11 +902,12 @@ const Dashboard = ({ user }) => {
                 {isStatsExpanded && (
                     <div className={`space-y-6 animate-in fade-in zoom-in-95 duration-300 ${isRefreshing ? 'opacity-60 pointer-events-none' : ''}`}>
                         {/* Tier 1: Life-time Totals (Large) */}
-                        <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
+                        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
                             <StatCard title="Total Enquiry" value={stats.totalEnquiry} icon={<Users size={24} />} color="bg-gradient-to-br from-rose-700 to-rose-500" onClick={() => handleCardClick('totalEnquiry')} />
                             <StatCard title="Total Confirmed Leads" value={stats.totalFollowup} icon={<PhoneCall size={24} />} color="bg-gradient-to-br from-orange-600 to-amber-500" onClick={() => handleCardClick('totalFollowup')} />
                             <StatCard title="Total Enrolled" value={stats.totalEnrolled} icon={<GraduationCap size={24} />} color="bg-gradient-to-br from-emerald-700 to-emerald-500" onClick={() => handleCardClick('totalEnrolled')} />
                             <StatCard title="Total Pendings" value={stats.totalPending} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-slate-800 to-slate-600" onClick={() => handleCardClick('totalPending')} />
+                            <StatCard title="Total Dropped" value={stats.totalDropped} icon={<UserX size={24} />} color="bg-gradient-to-br from-indigo-700 to-indigo-500" onClick={() => handleCardClick('totalDropped')} />
                             <StatCard title="Total Invalid" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
                         </div>
 
@@ -669,7 +916,7 @@ const Dashboard = ({ user }) => {
                             <TrendingUp size={16} className="text-blue-500" />
                             <h4 className="text-[10px] font-black text-blue-500 uppercase tracking-widest">Period Performance ({trendRange})</h4>
                         </div>
-                        <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
+                        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
                             <MiniStatCard
                                 title="Enquiries"
                                 value={stats.todayEnquiry}
@@ -699,6 +946,13 @@ const Dashboard = ({ user }) => {
                                 onClick={() => handleCardClick('totalPending', true)}
                             />
                             <MiniStatCard
+                                title="Dropped"
+                                value={stats.todayDropped}
+                                color="text-indigo-600"
+                                bgColor="bg-indigo-100"
+                                onClick={() => handleCardClick('totalDropped', true)}
+                            />
+                            <MiniStatCard
                                 title="Invalid"
                                 value={stats.todayInvalid}
                                 color="text-rose-700"
@@ -709,6 +963,168 @@ const Dashboard = ({ user }) => {
                     </div>
                 )}
             </div>
+
+            {/* ===== FINANCIAL ANALYTICS — SUPER ADMIN ONLY ===== */}
+            {isSuperAdmin && financialStats.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    {/* Header */}
+                    <div
+                        className="flex items-center justify-between px-6 py-4 border-b border-slate-100 cursor-pointer group"
+                        onClick={() => setIsFinExpanded(!isFinExpanded)}
+                    >
+                        <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 flex items-center justify-center shadow-sm">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                            </div>
+                            <div>
+                                <h3 className="text-sm font-black text-slate-800 uppercase tracking-tight">Financial Analytics</h3>
+                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Domain-wise fee collection overview</p>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                            <div className="hidden sm:flex items-center gap-4 text-[10px] font-black uppercase tracking-widest">
+                                <span className="text-emerald-600">₹{financialStats.reduce((s, d) => s + Number(d.paid_amount || 0), 0).toLocaleString('en-IN')} Collected</span>
+                                <span className="text-amber-500">₹{financialStats.reduce((s, d) => s + Number(d.pending_amount || 0), 0).toLocaleString('en-IN')} Pending</span>
+                            </div>
+                            <div 
+                                className="flex items-center gap-2 bg-white border border-slate-200 px-2 py-1 rounded-lg shadow-sm"
+                                onClick={(e) => e.stopPropagation()}
+                            >
+                                <Filter size={10} className="text-slate-400" />
+                                <select
+                                    value={finTimeframe}
+                                    onChange={(e) => setFinTimeframe(e.target.value)}
+                                    className="bg-transparent font-black text-[9px] outline-none uppercase tracking-wider"
+                                >
+                                    <option value="all">All Time</option>
+                                    <option value="today">Today</option>
+                                    <option value="week">Last 7 Days</option>
+                                    <option value="month">Last 30 Days</option>
+                                    <option value="year">Last Year</option>
+                                    <option value="custom">Custom Range</option>
+                                </select>
+                            </div>
+                            <div className="text-slate-400 group-hover:text-blue-600 transition-colors">
+                                {isFinExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Body */}
+                    {isFinExpanded && (
+                        <div className="p-6 animate-in fade-in zoom-in-95 duration-300">
+                            {/* Summary Row */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+                                {[
+                                    { label: 'Total Billed', value: financialStats.reduce((s, d) => s + Number(d.total_fees || 0), 0), color: 'text-slate-700', bg: 'bg-slate-50', border: 'border-slate-200' },
+                                    { label: 'Total Collected', value: financialStats.reduce((s, d) => s + Number(d.paid_amount || 0), 0), color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200' },
+                                    { label: 'Pending Dues', value: financialStats.reduce((s, d) => s + Number(d.pending_amount || 0), 0), color: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200' },
+                                    { label: 'Enrolled Leads', value: financialStats.reduce((s, d) => s + Number(d.total_leads || 0), 0), color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-200', isCount: true },
+                                ].map(({ label, value, color, bg, border, isCount }) => (
+                                    <div key={label} className={`${bg} border ${border} rounded-xl p-4 text-center`}>
+                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{label}</p>
+                                        <p className={`text-xl font-black ${color}`}>{isCount ? value.toLocaleString('en-IN') : `₹${value.toLocaleString('en-IN')}`}</p>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Custom Date Range Inputs */}
+                            {finTimeframe === 'custom' && (
+                                <div className="flex items-center gap-4 mb-6 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                                    <div className="flex items-center gap-2">
+                                        <label className="text-[10px] font-black text-slate-600 uppercase tracking-widest">From:</label>
+                                        <input
+                                            type="date"
+                                            value={finStartDate}
+                                            onChange={(e) => setFinStartDate(e.target.value)}
+                                            className="px-2 py-1 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                        />
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <label className="text-[10px] font-black text-slate-600 uppercase tracking-widest">To:</label>
+                                        <input
+                                            type="date"
+                                            value={finEndDate}
+                                            onChange={(e) => setFinEndDate(e.target.value)}
+                                            className="px-2 py-1 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Per-Domain Breakdown */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                {financialStats
+                                    .sort((a, b) => Number(b.total_fees || 0) - Number(a.total_fees || 0))
+                                    .map((dom) => {
+                                        const totalFees = Number(dom.total_fees || 0);
+                                        const paidAmount = Number(dom.paid_amount || 0);
+                                        const pendingAmount = Number(dom.pending_amount || 0);
+                                        const collectionPct = totalFees > 0 ? Math.min(100, Math.round((paidAmount / totalFees) * 100)) : 0;
+                                        const paidCount = Number(dom.paid_count || 0);
+                                        const partialCount = Number(dom.partial_count || 0);
+                                        const pendingCount = Number(dom.pending_count || 0);
+
+                                        const domainColors = {
+                                            'IAS Academy': 'from-blue-600 to-blue-400',
+                                            'Overseas': 'from-emerald-600 to-teal-400',
+                                            'Placements': 'from-purple-600 to-violet-400',
+                                            'Techpark': 'from-cyan-600 to-sky-400',
+                                            'Language Hub': 'from-orange-600 to-amber-400',
+                                            'Elite Sports': 'from-rose-600 to-pink-400',
+                                            'Preschool': 'from-yellow-600 to-yellow-400',
+                                            'Startup': 'from-indigo-600 to-indigo-400',
+                                        };
+                                        const barColor = domainColors[dom.domain] || 'from-slate-600 to-slate-400';
+
+                                        return (
+                                            <div
+                                                key={dom.domain}
+                                                className="bg-slate-50 rounded-xl p-4 border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/30 transition-all cursor-pointer group"
+                                                onClick={() => openFinLeadsModal(dom.domain)}
+                                                title={`View leads for ${dom.domain}`}
+                                            >
+                                                <div className="flex items-center justify-between mb-2">
+                                                    <div className="flex items-center gap-2">
+                                                        <div className={`w-2.5 h-2.5 rounded-full bg-gradient-to-br ${barColor} flex-shrink-0`} />
+                                                        <span className="text-xs font-black text-slate-700">Bluestone {dom.domain}</span>
+                                                        <span className="text-[9px] font-bold text-slate-400 bg-white border border-slate-200 px-1.5 py-0.5 rounded-full">{dom.total_leads} leads</span>
+                                                    </div>
+                                                    <div className="flex items-center gap-3 text-[10px] font-black">
+                                                        <span className="text-emerald-600">₹{paidAmount.toLocaleString('en-IN')}</span>
+                                                        <span className="text-slate-300">/</span>
+                                                        <span className="text-slate-500">₹{totalFees.toLocaleString('en-IN')}</span>
+                                                        <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${collectionPct >= 80 ? 'bg-emerald-100 text-emerald-700' : collectionPct >= 40 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
+                                                            {collectionPct}%
+                                                        </span>
+                                                    </div>
+                                                </div>
+
+                                                {/* Progress Bar */}
+                                                <div className="w-full bg-slate-200 rounded-full h-2 mb-2">
+                                                    <div
+                                                        className={`h-2 rounded-full bg-gradient-to-r ${barColor} transition-all duration-500`}
+                                                        style={{ width: `${collectionPct}%` }}
+                                                    />
+                                                </div>
+
+                                                {/* Payment Status Pill Row */}
+                                                <div className="flex items-center gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
+                                                    <button onClick={() => openFinLeadsModal(dom.domain, 'Full payment')} className="text-[9px] font-black text-emerald-600 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full hover:bg-emerald-200 transition-colors">{paidCount} Full Payment</button>
+                                                    <button onClick={() => openFinLeadsModal(dom.domain, 'Partial Payment')} className="text-[9px] font-black text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full hover:bg-amber-200 transition-colors">{partialCount} Partial Payment</button>
+                                                    <button onClick={() => openFinLeadsModal(dom.domain, 'Pending payment')} className="text-[9px] font-black text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full hover:bg-slate-200 transition-colors">{pendingCount} Pending Payment</button>
+                                                    {pendingAmount > 0 && (
+                                                        <span className="ml-auto text-[9px] font-black text-red-500">₹{pendingAmount.toLocaleString('en-IN')} outstanding</span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* Trends Graph Section */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
@@ -738,6 +1154,7 @@ const Dashboard = ({ user }) => {
                             <option value="total">Total Enquiries</option>
                             <option value="followup">Confirmed Leads</option>
                             <option value="enrolled">Enrolled</option>
+                            <option value="dropped">Dropped</option>
                         </select>
                     </div>
                 </div>
@@ -766,6 +1183,10 @@ const Dashboard = ({ user }) => {
                                         <linearGradient id="colorEnrolled" x1="0" y1="0" x2="0" y2="1">
                                             <stop offset="5%" stopColor="#10b981" stopOpacity={0.1} />
                                             <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                                        </linearGradient>
+                                        <linearGradient id="colorDropped" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="5%" stopColor="#6366f1" stopOpacity={0.1} />
+                                            <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
                                         </linearGradient>
                                     </defs>
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
@@ -854,6 +1275,18 @@ const Dashboard = ({ user }) => {
                                             animationDuration={1500}
                                         />
                                     )}
+                                    {(trendStatus === 'All' || trendStatus === 'dropped') && (
+                                        <Area
+                                            name="Dropped"
+                                            type="monotone"
+                                            dataKey="dropped"
+                                            stroke="#6366f1"
+                                            strokeWidth={2}
+                                            fillOpacity={1}
+                                            fill="url(#colorDropped)"
+                                            animationDuration={1500}
+                                        />
+                                    )}
                                 </AreaChart>
                             </ResponsiveContainer>
                         ) : (
@@ -906,6 +1339,158 @@ const Dashboard = ({ user }) => {
                 )}
             </div>
         </div>
+
+        {/* ===== FINANCIAL LEADS DETAIL MODAL ===== */}
+        {finLeadsModal && (
+            <div className="fixed inset-0 z-[9999] flex items-start justify-center bg-slate-900/70 backdrop-blur-sm p-4 pt-10 overflow-y-auto animate-in fade-in duration-200">
+                <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90vh]">
+                    {/* Modal Header */}
+                    <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-t-2xl flex-shrink-0">
+                        <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 flex items-center justify-center shadow-sm">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                            </div>
+                            <div>
+                                <h2 className="text-base font-black text-slate-800">Financial Leads</h2>
+                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
+                                    {finLeadsDomain === 'All' ? 'All Domains' : `Bluestone ${finLeadsDomain}`}
+                                    {finLeadsPayFilter !== 'All' ? ` • ${finLeadsPayFilter} only` : ''}
+                                    {' '}• {finLeadsTotal} records
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                            {/* Domain Filter */}
+                            <select
+                                value={finLeadsDomain}
+                                onChange={e => {
+                                    const d = e.target.value;
+                                    setFinLeadsDomain(d);
+                                    setFinLeadsPage(1);
+                                    fetchFinLeads(d, finLeadsPayFilter, 1);
+                                }}
+                                className="text-xs font-bold border border-slate-200 rounded-lg px-3 py-1.5 outline-none bg-white"
+                            >
+                                <option value="All">All Domains</option>
+                                {financialStats.map(d => (
+                                    <option key={d.domain} value={d.domain}>{d.domain}</option>
+                                ))}
+                            </select>
+                            {/* Payment Filter */}
+                            <select
+                                value={finLeadsPayFilter}
+                                onChange={e => {
+                                    const p = e.target.value;
+                                    setFinLeadsPayFilter(p);
+                                    setFinLeadsPage(1);
+                                    fetchFinLeads(finLeadsDomain, p, 1);
+                                }}
+                                className="text-xs font-bold border border-slate-200 rounded-lg px-3 py-1.5 outline-none bg-white"
+                            >
+                                <option value="All">All Payment Status</option>
+                                <option value="Full payment">Full Payment</option>
+                                <option value="Partial Payment">Partial Payment</option>
+                                <option value="Pending payment">Pending Payment</option>
+                                <option value="Advance payment">Advance Payment</option>
+                                <option value="Fully refund">Fully Refund</option>
+                                <option value="No Fee">No Fee</option>
+                            </select>
+                            <button
+                                onClick={() => setFinLeadsModal(false)}
+                                className="w-8 h-8 flex items-center justify-center rounded-xl bg-white border border-slate-200 hover:bg-red-50 hover:border-red-200 hover:text-red-600 transition-all text-slate-400"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Table */}
+                    <div className="overflow-auto flex-1">
+                        {finLeadsLoading ? (
+                            <div className="flex items-center justify-center py-24 text-slate-400">
+                                <svg className="animate-spin w-8 h-8 mr-3 text-emerald-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                                <span className="text-sm font-bold">Loading leads...</span>
+                            </div>
+                        ) : finLeadsData.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-24 text-slate-400 gap-3">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                                <p className="text-sm font-bold">No leads found for this filter</p>
+                            </div>
+                        ) : (
+                            <table className="w-full border-collapse text-xs min-w-[900px]">
+                                <thead className="sticky top-0 z-10">
+                                    <tr className="bg-slate-50 border-b border-slate-200">
+                                        <th className="py-3 px-4 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">#</th>
+                                        <th className="py-3 px-4 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">Lead Code</th>
+                                        <th className="py-3 px-4 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">Candidate</th>
+                                        <th className="py-3 px-4 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">Phone</th>
+                                        <th className="py-3 px-4 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">Category</th>
+                                        <th className="py-3 px-4 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">Interested In</th>
+                                        <th className="py-3 px-4 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment Status</th>
+                                        <th className="py-3 px-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Fees</th>
+                                        <th className="py-3 px-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Paid</th>
+                                        <th className="py-3 px-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Pending</th>
+                                        <th className="py-3 px-4 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">Status</th>
+                                        <th className="py-3 px-4 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">Assigned To</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-50">
+                                    {finLeadsData.map((lead, idx) => (
+                                        <tr key={lead.id} className="hover:bg-slate-50 transition-colors group">
+                                            <td className="py-3 px-4 text-slate-400 font-bold text-[10px]">
+                                                {(finLeadsPage - 1) * FIN_LEADS_LIMIT + idx + 1}
+                                            </td>
+                                            <td className="py-3 px-4 text-slate-500 font-bold text-[10px]">{lead.lead_code || `#${lead.id}`}</td>
+                                            <td className="py-3 px-4">
+                                                <p className="font-black text-slate-800 text-[11px] leading-tight">{lead.student_name}</p>
+                                                <p className="text-[9px] text-red-500 font-bold mt-0.5">{lead.domain}</p>
+                                            </td>
+                                            <td className="py-3 px-4 font-bold text-slate-600 text-[11px]">{lead.phone}</td>
+                                            <td className="py-3 px-4 text-slate-500 text-[10px]">{lead.category || '—'}</td>
+                                            <td className="py-3 px-4 text-slate-600 font-medium text-[10px]">{lead.interested_in || '—'}</td>
+                                            <td className="py-3 px-4 text-center">
+                                                <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${payStatusColor(lead.payment_status)}`}>
+                                                    {lead.payment_status || 'Pending'}
+                                                </span>
+                                            </td>
+                                            <td className="py-3 px-4 text-right font-black text-slate-700 text-[11px]">{formatCurrency(lead.total_fees)}</td>
+                                            <td className="py-3 px-4 text-right font-black text-emerald-600 text-[11px]">{formatCurrency(lead.paid_amount)}</td>
+                                            <td className="py-3 px-4 text-right font-black text-red-500 text-[11px]">{formatCurrency(lead.pending_amount)}</td>
+                                            <td className="py-3 px-4 text-center">
+                                                <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{lead.status}</span>
+                                            </td>
+                                            <td className="py-3 px-4 text-slate-500 text-[10px]">{lead.assigned_to_name || '—'}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        )}
+                    </div>
+
+                    {/* Pagination */}
+                    {!finLeadsLoading && finLeadsTotal > FIN_LEADS_LIMIT && (
+                        <div className="flex items-center justify-between px-6 py-3 border-t border-slate-100 bg-slate-50 rounded-b-2xl flex-shrink-0">
+                            <span className="text-[10px] text-slate-400 font-bold uppercase">
+                                Page {finLeadsPage} of {Math.ceil(finLeadsTotal / FIN_LEADS_LIMIT)} • {finLeadsTotal} records
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    disabled={finLeadsPage <= 1}
+                                    onClick={() => { const p = finLeadsPage - 1; setFinLeadsPage(p); fetchFinLeads(finLeadsDomain, finLeadsPayFilter, p); }}
+                                    className="px-3 py-1.5 text-[10px] font-black rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                >← Prev</button>
+                                <button
+                                    disabled={finLeadsPage >= Math.ceil(finLeadsTotal / FIN_LEADS_LIMIT)}
+                                    onClick={() => { const p = finLeadsPage + 1; setFinLeadsPage(p); fetchFinLeads(finLeadsDomain, finLeadsPayFilter, p); }}
+                                    className="px-3 py-1.5 text-[10px] font-black rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                >Next →</button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </div>
+        )}
+        </>
     );
 };
 
@@ -1026,6 +1611,7 @@ const LeadList = ({ title, data, icon, color, badgeColor, currentPage, setCurren
                             {showRemarks && (
                                 <SortHeader label="Remarks" sortKey="remarks" sortBy={sortBy} sortOrder={sortOrder} setSortBy={setSortBy} setSortOrder={setSortOrder} />
                             )}
+
                             <th className="py-3 px-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Assigned</th>
                         </tr>
                     </thead>
@@ -1033,7 +1619,13 @@ const LeadList = ({ title, data, icon, color, badgeColor, currentPage, setCurren
                         {paginatedData.length > 0 ? paginatedData.map(lead => (
                             <tr
                                 key={lead.id}
-                                onClick={() => onLeadClick && onLeadClick(lead)}
+                                onClick={() => {
+                                    if (onLeadClick) {
+                                        onLeadClick(lead);
+                                    } else {
+                                        handleLeadClick(lead);
+                                    }
+                                }}
                                 className="hover:bg-slate-50 transition-colors group cursor-pointer"
                             >
                                 {/* Name Cell */}

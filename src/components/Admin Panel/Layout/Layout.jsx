@@ -12,6 +12,7 @@ import {
   Trophy,
   Baby,
   Rocket,
+  Users,
   Search,
   Plus,
   Calendar,
@@ -28,6 +29,7 @@ import {
   ImportIcon,
   BarChart2,
   History,
+  Settings,
 } from "lucide-react";
 import {
   FaGraduationCap,
@@ -49,26 +51,277 @@ import * as BiIcons from "react-icons/bi";
 import * as XLSX from "xlsx";
 import { API_BASE_URL_PORTAL } from "../../../apiConfig";
 import ExcelImportModal from "../Sidebar/ExcelImportModal";
+
+const SETTINGS_PATHS = [
+  "/portal/country-details",
+  "/portal/user-management",
+  "/portal/live-feed",
+  "/portal/master",
+  "/portal/efficiency",
+  "/portal/deleted-enquiries"
+];
+
 const Layout = ({ user, onLogout, onUpdateUser }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [showEnquiry, setShowEnquiry] = useState(false);
   const getTier = (u) => {
     if (u?.tier) return u.tier;
-    const r = u?.role || "";
+    const r = String(u?.role || "").trim();
     if (["Main Admin", "MD", "GM", "Super Admin"].includes(r)) return "SUPER_ADMIN";
-    if (["TL", "Coordinator", "Head", "Admin"].includes(r)) return "ADMIN";
+    if (["TL", "Coordinator", "Head", "Admin", "Agent Admin", "Franchise"].includes(r)) return "ADMIN";
+    if (["Staff", "Agent Staff"].includes(r)) return "STAFF";
     return "STAFF";
   };
   const isSuperAdmin = getTier(user) === "SUPER_ADMIN";
   const isAdminTier = getTier(user) === "ADMIN" || isSuperAdmin;
-  const location = useLocation();
-  const navigate = useNavigate();
+  const isCoreAdmin = isAdminTier && (user.user_type === 'CORE' || !user.user_type);
+  const canEdit = user?.can_edit === 1 || user?.can_edit === true || user?.can_edit === "1";
+  const canExportCopy = user?.can_export_copy === 1 || user?.can_export_copy === true || user?.can_export_copy === "1";
+
+  // Security restrictions only apply to Domain Leads and BGI Leads sections inside the CRM where sensitive data resides
+  const isProtectedPage = location.pathname.startsWith("/portal/domain") || location.pathname.startsWith("/portal/bgi");
+
+  useEffect(() => {
+    if (canExportCopy || showImportModal || showEnquiry || !isProtectedPage) {
+      document.body.style.userSelect = "";
+      document.body.style.webkitUserSelect = "";
+      document.body.style.msUserSelect = "";
+      return;
+    }
+
+    // Apply strict text-selection styling block
+    document.body.style.userSelect = "none";
+    document.body.style.webkitUserSelect = "none";
+    document.body.style.msUserSelect = "none";
+
+    // Inject temporary custom CSS into document to force user-select: none !important and print blanking
+    const styleId = "copy-protection-styles";
+    let styleEl = document.getElementById(styleId);
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = styleId;
+      styleEl.innerHTML = `
+        * {
+          -webkit-user-select: none !important;
+          -moz-user-select: none !important;
+          -ms-user-select: none !important;
+          user-select: none !important;
+        }
+        input, textarea, [contenteditable="true"] {
+          -webkit-user-select: text !important;
+          -moz-user-select: text !important;
+          -ms-user-select: text !important;
+          user-select: text !important;
+        }
+        @media print {
+          html, body, #root, * {
+            display: none !important;
+          }
+        }
+      `;
+      document.head.appendChild(styleEl);
+    }
+
+    // Dynamic high-security screenshot blur overlay
+    const overlayId = "screenshot-blur-overlay";
+    let overlayEl = document.getElementById(overlayId);
+    if (!overlayEl) {
+      overlayEl = document.createElement("div");
+      overlayEl.id = overlayId;
+      overlayEl.style.position = "fixed";
+      overlayEl.style.top = "0";
+      overlayEl.style.left = "0";
+      overlayEl.style.width = "100vw";
+      overlayEl.style.height = "100vh";
+      overlayEl.style.backgroundColor = "#020617";
+      overlayEl.style.color = "#ef4444";
+      overlayEl.style.display = "none";
+      overlayEl.style.zIndex = "99999999";
+      overlayEl.style.justifyContent = "center";
+      overlayEl.style.alignItems = "center";
+      overlayEl.style.flexDirection = "column";
+      overlayEl.style.fontFamily = "system-ui, sans-serif";
+      overlayEl.style.textAlign = "center";
+      overlayEl.style.backdropFilter = "blur(12px)";
+      overlayEl.innerHTML = `
+        <div style="padding: 2rem; border-radius: 1rem; border: 1px solid #1e293b; background: rgba(15, 23, 42, 0.8); box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); max-width: 480px; margin: 10px;">
+          <div style="background: rgba(239, 68, 68, 0.1); border-radius: 50%; width: 64px; height: 64px; display: flex; justify-content: center; align-items: center; margin: 0 auto 1.5rem auto;">
+            <svg style="width: 32px; height: 32px; color: #ef4444;" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+            </svg>
+          </div>
+          <h2 style="font-size: 1.5rem; font-weight: 800; color: #f8fafc; margin-bottom: 0.5rem; letter-spacing: -0.025em;">SCREEN CAPTURE PROTECTED</h2>
+          <p style="color: #94a3b8; font-size: 0.875rem; margin-bottom: 1.5rem; line-height: 1.5;">This view is protected by Bluestone Security. Content has been hidden to prevent unauthorized screenshots or recording.</p>
+          <div style="font-size: 0.75rem; color: #ef4444; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;">Access Restricted</div>
+        </div>
+      `;
+      document.body.appendChild(overlayEl);
+    }
+
+    const handleFileClick = (e) => {
+      if (e.target?.tagName?.toLowerCase() === "input" && e.target?.type === "file") {
+        window.isSelectingFile = true;
+      }
+    };
+
+    let blurTimeout = null;
+    const handleBlur = () => {
+      if (blurTimeout) clearTimeout(blurTimeout);
+      blurTimeout = setTimeout(() => {
+        if (window.isSelectingFile) return;
+        if (document.hasFocus()) return;
+        overlayEl.style.display = "flex";
+      }, 150);
+    };
+    const handleFocus = () => {
+      if (blurTimeout) clearTimeout(blurTimeout);
+      window.isSelectingFile = false;
+      overlayEl.style.display = "none";
+    };
+
+    // Helper to report security breaches to administrator
+    const reportSecurityViolation = async (actionType, details) => {
+      console.log("🔒 [Security Shield] Reporting violation:", actionType, "Details:", details);
+      try {
+        const response = await fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${localStorage.getItem("token")}`,
+          },
+          body: JSON.stringify({ actionType, details }),
+        });
+        const resData = await response.json();
+        console.log("🔒 [Security Shield] Server response:", resData);
+      } catch (err) {
+        console.error("❌ [Security Shield] Failed to log security violation:", err);
+      }
+    };
+
+    // Warning alert helper to show toast message throttled
+    let lastToastTime = 0;
+    const showWarning = (message) => {
+      const now = Date.now();
+      if (now - lastToastTime > 3000) {
+        toast.error(message, { id: "security-warn" });
+        lastToastTime = now;
+      }
+    };
+
+    // Right click menu blocker
+    const handleContextMenu = (e) => {
+      e.preventDefault();
+      showWarning("Security Restriction: Right-click context menu is disabled.");
+      reportSecurityViolation("Right-Click Access Attempt", "User right-clicked on screen to open native browser context menu.");
+    };
+
+    // Copy/Cut blockers
+    const handleCopyCut = (e) => {
+      e.preventDefault();
+      showWarning("Security Restriction: Copying and cutting content is disabled.");
+      reportSecurityViolation("Text Clipboard Attempt", "User attempted to copy or cut text content from page.");
+    };
+
+    // Selection start blocker
+    const handleSelectStart = (e) => {
+      const tagName = e.target?.tagName?.toLowerCase();
+      const contentEditable = e.target?.getAttribute("contenteditable");
+      if (tagName !== "input" && tagName !== "textarea" && contentEditable !== "true") {
+        e.preventDefault();
+      }
+    };
+
+    const clearClipboard = () => {
+      try {
+        navigator.clipboard.writeText("Security Protection Alert: Clipboard and screen capture restricted.");
+      } catch (e) {}
+    };
+
+    // Advanced keyboard shortcut locks
+    const handleKeyDown = (e) => {
+      const key = e.key.toLowerCase();
+      const ctrlOrCmd = e.ctrlKey || e.metaKey;
+
+      // PrintScreen Interceptor
+      if (e.key === "PrintScreen" || key === "printscreen") {
+        e.preventDefault();
+        clearClipboard();
+        showWarning("Security Restriction: Screen capture and screenshots are prohibited.");
+        reportSecurityViolation("PrintScreen Screenshot Attempt", "User pressed the physical PrintScreen key to capture screen content.");
+      }
+
+      // 1. Copy, Cut, Select All
+      if (ctrlOrCmd && ["c", "x", "a"].includes(key)) {
+        const tagName = e.target?.tagName?.toLowerCase();
+        const contentEditable = e.target?.getAttribute("contenteditable");
+        if (tagName !== "input" && tagName !== "textarea" && contentEditable !== "true") {
+          e.preventDefault();
+          showWarning(`Security Restriction: Keyboard shortcut Ctrl+${key.toUpperCase()} is disabled.`);
+          reportSecurityViolation("Copy/Cut Keyboard Shortcut Attempt", `User pressed Ctrl+${key.toUpperCase()} shortcut keys.`);
+        }
+      }
+
+      // 2. Printing and Saving page
+      if (ctrlOrCmd && ["p", "s"].includes(key)) {
+        e.preventDefault();
+        showWarning(`Security Restriction: Printing/saving page is prohibited.`);
+        reportSecurityViolation("Document Printing/Saving Attempt", `User pressed Ctrl+${key.toUpperCase()} to save or print the page.`);
+      }
+
+      // 3. F12 and Developer Tools
+      if (e.key === "F12" || (ctrlOrCmd && e.shiftKey && ["i", "j", "c", "k"].includes(key))) {
+        e.preventDefault();
+        showWarning("Security Restriction: Developer tools shortcut is disabled.");
+        reportSecurityViolation("Developer Tools Inspection Attempt", "User pressed shortcut keys to open browser developer tools or elements inspector.");
+      }
+    };
+
+    // Register active event listeners globally
+    window.addEventListener("contextmenu", handleContextMenu, { capture: true });
+    window.addEventListener("copy", handleCopyCut, { capture: true });
+    window.addEventListener("cut", handleCopyCut, { capture: true });
+    window.addEventListener("selectstart", handleSelectStart, { capture: true });
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    window.addEventListener("blur", handleBlur, { capture: true });
+    window.addEventListener("focus", handleFocus, { capture: true });
+    window.addEventListener("click", handleFileClick, { capture: true });
+
+    // Clean up on component unmount / update
+    return () => {
+      document.body.style.userSelect = "";
+      document.body.style.webkitUserSelect = "";
+      document.body.style.msUserSelect = "";
+      
+      const styleElToRemove = document.getElementById(styleId);
+      if (styleElToRemove) styleElToRemove.remove();
+
+      const overlayToRemove = document.getElementById(overlayId);
+      if (overlayToRemove) overlayToRemove.remove();
+
+      window.removeEventListener("contextmenu", handleContextMenu, { capture: true });
+      window.removeEventListener("copy", handleCopyCut, { capture: true });
+      window.removeEventListener("cut", handleCopyCut, { capture: true });
+      window.removeEventListener("selectstart", handleSelectStart, { capture: true });
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+      window.removeEventListener("blur", handleBlur, { capture: true });
+      window.removeEventListener("focus", handleFocus, { capture: true });
+      window.removeEventListener("click", handleFileClick, { capture: true });
+      if (blurTimeout) clearTimeout(blurTimeout);
+    };
+  }, [user, canExportCopy, showImportModal, showEnquiry, isProtectedPage]);
+
   const searchRef = useRef(null);
   const fileInputRef = useRef(null);
   // UI States
-  const [showEnquiry, setShowEnquiry] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isBgiMenuOpen, setIsBgiMenuOpen] = useState(
     location.pathname.startsWith("/portal/bgi/"),
   );
+  const [isSettingsOpen, setIsSettingsOpen] = useState(() => {
+    return SETTINGS_PATHS.some(p => window.location.pathname.includes(p));
+  });
   const [showProfile, setShowProfile] = useState(false);
   const [showNotiPanel, setShowNotiPanel] = useState(false);
   const [openDomainMenus, setOpenDomainMenus] = useState({});
@@ -84,6 +337,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
   const [searchResults, setSearchResults] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [validationErrors, setValidationErrors] = useState({});
+  const [agentCompanies, setAgentCompanies] = useState([]);
 
   useEffect(() => {
     checkSessionExpiry();
@@ -149,12 +403,11 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     } else if (enquiryData.student_name.length < 3) {
       errors.student_name = "Name must be at least 3 characters";
     }
-    // Phone validation (exactly 10 digits for India, adjust if international)
-    const phoneRegex = /^[6-9]\d{9}$/;
+    const phoneRegex = /^\+?[0-9\s-]{7,20}$/;
     if (!enquiryData.phone) {
       errors.phone = "Phone number is required";
     } else if (!phoneRegex.test(enquiryData.phone)) {
-      errors.phone = "Enter a valid 10-digit phone number";
+      errors.phone = "Enter a valid phone number";
     }
     // Email validation (optional but must be valid if entered)
     if (enquiryData.email) {
@@ -266,7 +519,6 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     fetchAllNotifications();
   }, [selectedNotiDate, visibleNotiMonth]);
   // --- EXCEL IMPORT LOGIC ---
-  const [showImportModal, setShowImportModal] = useState(false);
 
   const handleExcelImport = () => {
     setShowImportModal(true);
@@ -284,6 +536,17 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     };
     fetchMaster();
   }, [showEnquiry]);
+
+  useEffect(() => {
+    if (isSuperAdmin) {
+      fetch(`${API_BASE_URL_PORTAL}/api/master/agent-companies`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      })
+        .then((res) => res.json())
+        .then((data) => setAgentCompanies(data))
+        .catch((err) => console.error("Failed to fetch companies:", err));
+    }
+  }, [isSuperAdmin]);
   useEffect(() => {
     const delayDebounce = setTimeout(async () => {
       if (searchQuery.length >= 2) {
@@ -424,25 +687,37 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       user?.domain ||
       '';
     if (!lead?.id) return;
-    const slug = getSlug(leadDomain);
-    const status = String(lead.status || '').trim().toLowerCase();
 
-    // Determine the default view based on status
-    let viewQuery = '?view=all';
-    if (status === 'follow up') viewQuery = '?view=lead-status';
-    else if (status.includes('waiting')) viewQuery = '?view=waiting';
-    else if (status === 'invalid') viewQuery = '?view=invalid';
-    else if (status === 'dropped') viewQuery = '?view=dropped';
-    else if (status === 'enrolled') {
-      viewQuery = '?view=payment';
+    const leadCode = lead.lead_code || lead.id;
+
+    if (String(leadDomain).toLowerCase().trim() === 'bgi') {
+      navigate('/portal/bgi/all-enquiry', {
+        state: {
+          focusLeadId: lead.id,
+          focusLeadCode: leadCode
+        }
+      });
+    } else {
+      const slug = getSlug(leadDomain);
+      const status = String(lead.status || '').trim().toLowerCase();
+
+      // Determine the default view based on status
+      let viewQuery = '?view=all';
+      if (status === 'follow up') viewQuery = '?view=lead-status';
+      else if (status.includes('waiting')) viewQuery = '?view=waiting';
+      else if (status === 'invalid') viewQuery = '?view=invalid';
+      else if (status === 'dropped') viewQuery = '?view=dropped';
+      else if (status === 'enrolled') {
+        viewQuery = '?view=payment';
+      }
+
+      navigate(`/portal/domain/${slug}${viewQuery}`, {
+        state: {
+          focusLeadId: lead.id,
+          focusLeadCode: leadCode
+        },
+      });
     }
-
-    navigate(`/portal/domain/${slug}${viewQuery}`, {
-      state: {
-        focusLeadId: lead.id,
-        focusLeadCode: lead.lead_code || lead.id // Use ID as fallback for code
-      },
-    });
   };
   const getDomainMenuIcon = (domain) => {
     if (domain?.icon_type === "logo" && domain?.logo_url) {
@@ -546,13 +821,31 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     });
     return match?.name || masterData[0]?.name || '';
   };
+  const accessibleEnquiryDomains = useMemo(() => {
+    return sortedMasterData.filter(d => isSuperAdmin || isUserDomain(d.name));
+  }, [sortedMasterData, isSuperAdmin, isUserDomain]);
+
   useEffect(() => {
+    // If there's only one accessible domain, force it as the default
+    if (accessibleEnquiryDomains.length === 1) {
+      const onlyDomain = accessibleEnquiryDomains[0].name;
+      if (enquiryData.domain !== onlyDomain) {
+        setEnquiryData(prev => ({ ...prev, domain: onlyDomain }));
+      }
+      return;
+    }
+
     if (enquiryData.domain) return;
     const fallback = getDefaultEnquiryDomain();
     if (fallback) {
       setEnquiryData((prev) => ({ ...prev, domain: fallback }));
     }
-  }, [masterData, user?.domain, enquiryData.domain]);
+  }, [accessibleEnquiryDomains, masterData, user?.domain, enquiryData.domain]);
+
+  const isAgent = useMemo(() => {
+    return user?.user_type === 'AGENT' || String(user?.role || '').toLowerCase().includes('agent');
+  }, [user]);
+
   const dynamicMenu = [
     {
       name: "Dashboard",
@@ -560,25 +853,41 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       icon: { icon: <LayoutDashboard size={20} className="text-red-600" />, colorClass: "text-red-600", bgClass: "bg-red-50", borderClass: "border-red-600" },
       visible: true,
     },
-    ...sortedMasterData.map((d) => ({
-      name: d.name,
-      path: `/portal/domain/${getSlug(d.name)}`,
-      icon: getDomainMenuIcon(d),
-      visible:
-        isSuperAdmin ||
-        isUserDomain(d.name),
-    })),
+    ...sortedMasterData.map((d) => {
+      let displayName = d.name;
+      if (isAgent && user?.company_name) {
+        displayName = user.company_name;
+      }
+      return {
+        name: displayName,
+        path: `/portal/domain/${getSlug(d.name)}`,
+        icon: getDomainMenuIcon(d),
+        visible: isSuperAdmin || isUserDomain(d.name),
+      };
+    }),
+    {
+      name: "Country Details",
+      path: "/portal/country-details",
+      icon: { icon: <Globe size={20} className="text-pink-600" />, colorClass: "text-pink-600", bgClass: "bg-pink-50", borderClass: "border-pink-600" },
+      visible: isSuperAdmin || Number(user?.show_country_menu) === 1,
+    },
+    {
+      name: "Staff Management",
+      path: "/portal/user-management",
+      icon: { icon: <Users size={20} className="text-blue-600" />, colorClass: "text-blue-600", bgClass: "bg-blue-50", borderClass: "border-blue-600" },
+      visible: isAdminTier,
+    },
     {
       name: "Notifications Management",
       path: "/portal/live-feed",
       icon: { icon: <Bell size={20} className="text-amber-600" />, colorClass: "text-amber-600", bgClass: "bg-amber-50", borderClass: "border-amber-600" },
-      visible: isAdminTier,
+      visible: isCoreAdmin,
     },
     {
       name: "Master",
       path: "/portal/master",
       icon: { icon: <Database size={20} className="text-emerald-600" />, colorClass: "text-emerald-600", bgClass: "bg-emerald-50", borderClass: "border-emerald-600" },
-      visible: isAdminTier,
+      visible: isSuperAdmin,
     },
     {
       name: "User Efficiency",
@@ -612,14 +921,20 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     { name: "Dropped Leads", path: "/portal/bgi/dropped-leads" },
     { name: "Invalid Enquiries", path: "/portal/bgi/invalid-enquiries" },
   ];
-  const buildDomainSubMenu = (domainPath) => [
-    { name: "All Enquiries (New)", path: `${domainPath}?view=all` },
-    { name: "All Leads Status (Confirmed Leads)", path: `${domainPath}?view=lead-status` },
-    { name: "Waiting for Confirmation", path: `${domainPath}?view=waiting` },
-    { name: "Enrollment Status", path: `${domainPath}?view=payment` },
-    { name: "Dropped Leads", path: `${domainPath}?view=dropped` },
-    { name: "Invalid Enquiries", path: `${domainPath}?view=invalid` },
-  ];
+  const buildDomainSubMenu = (domainPath, domainName) => {
+    const qp = new URLSearchParams(location.search);
+    const currentCompany = qp.get('company');
+    const compParam = (domainName === 'Lead Center' && currentCompany) ? `&company=${encodeURIComponent(currentCompany)}` : '';
+
+    return [
+      { name: "All Enquiries (New)", path: `${domainPath}?view=all${compParam}` },
+      { name: "All Leads Status (Confirmed Leads)", path: `${domainPath}?view=lead-status${compParam}` },
+      { name: "Waiting for Confirmation", path: `${domainPath}?view=waiting${compParam}` },
+      { name: "Enrollment Status", path: `${domainPath}?view=payment${compParam}` },
+      { name: "Dropped Leads", path: `${domainPath}?view=dropped${compParam}` },
+      { name: "Invalid Enquiries", path: `${domainPath}?view=invalid${compParam}` },
+    ];
+  };
 
   const isSubMenuPathActive = (subPath) => {
     const [pathOnly, queryOnly = ""] = subPath.split("?");
@@ -636,9 +951,18 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     setMenuRefreshNonce((prev) => prev + 1);
   };
   useEffect(() => {
+    const isSettingsActive = SETTINGS_PATHS.some(p => location.pathname.startsWith(p));
+    if (isSettingsActive) {
+      setIsSettingsOpen(true);
+      setIsBgiMenuOpen(false);
+      setOpenDomainMenus({});
+    }
+  }, [location.pathname]);
+  useEffect(() => {
     if (location.pathname.startsWith("/portal/bgi/")) {
       setIsBgiMenuOpen(true);
       setOpenDomainMenus({});
+      setIsSettingsOpen(false);
     }
   }, [location.pathname]);
   useEffect(() => {
@@ -647,15 +971,18 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     const domainRootPath = `/${pathParts.slice(0, 3).join("/")}`;
     setOpenDomainMenus({ [domainRootPath]: true });
     setIsBgiMenuOpen(false);
+    setIsSettingsOpen(false);
   }, [location.pathname]);
 
   // Handle sidebar state reset for direct portal links
   useEffect(() => {
     const isDomain = location.pathname.startsWith("/portal/domain/");
     const isBgi = location.pathname.startsWith("/portal/bgi/");
-    if (!isDomain && !isBgi) {
+    const isSettingsActive = SETTINGS_PATHS.some(p => location.pathname.startsWith(p));
+    if (!isDomain && !isBgi && !isSettingsActive) {
       setOpenDomainMenus({});
       setIsBgiMenuOpen(false);
+      setIsSettingsOpen(false);
     }
   }, [location.pathname]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -682,7 +1009,9 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       assigned_to: isStaff ? user.id : null,
       assigned_to_name: isStaff ? user.name : null,
       assigned_by: isStaff ? user.id : null,
-      assigned_by_name: isStaff ? user.name : null
+      assigned_by_name: isStaff ? user.name : null,
+      company_name: user.company_name || null,
+      source_type: (user.user_type === 'AGENT' || String(user.role || '').toLowerCase().includes('agent')) ? 'Agent' : (user.user_type === 'FRANCHISE') ? 'Franchise' : 'Own'
     };
 
     try {
@@ -838,15 +1167,12 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       >
         {/* Sidebar */}
         <aside
-          className={`${isSidebarOpen ? "w-68" : "w-20"} bg-white border-r border-slate-200 text-slate-800 flex flex-col transition-all duration-300 shrink-0 z-50 shadow-sm`}
+          onMouseEnter={() => setIsSidebarOpen(true)}
+          onMouseLeave={() => setIsSidebarOpen(false)}
+          className={`${isSidebarOpen ? "w-68" : "w-20"} bg-white border-r border-slate-200 text-slate-800 flex flex-col transition-all duration-300 shrink-0 z-50 shadow-sm overflow-hidden`}
         >
-          <div className="p-6 flex items-center justify-between border-b border-slate-100">
+          <div className={`p-6 flex items-center ${isSidebarOpen ? "justify-between" : "justify-center"} border-b border-slate-100`}>
             <img src={Logo} className={`w-[80%] h-full tracking-tight ${!isSidebarOpen && "hidden"}`} />
-            {/* <span
-            className={`font-black text-red-600 tracking-tight ${!isSidebarOpen && "hidden"}`}
-          >
-            BLUESTONE <br/><span className="text-black/60">GROUP OF INSTITUTIONS</span>
-          </span> */}
             <button
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
               className="text-slate-40 hover:text-slate-500"
@@ -856,13 +1182,13 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
           </div>
           <nav className="flex-1 overflow-y-auto py-4 space-y-1">
             {dynamicMenu
-              .filter((item) => item.path === "/portal/dashboard")
+              .filter((item) => item.path === "/portal/dashboard" && item.visible)
               .map((item) => (
                 <Link
                   key={item.path}
                   to={item.path}
                   onClick={triggerMenuRefresh}
-                  className={`flex items-center gap-4 px-6 py-3 transition-all ${location.pathname === item.path ? `${item.icon.bgClass} ${item.icon.colorClass} border-r-4 ${item.icon.borderClass}` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}
+                  className={`flex items-center ${isSidebarOpen ? "gap-4 px-6" : "justify-center px-0"} py-3 transition-all ${location.pathname === item.path ? `${item.icon.bgClass} ${item.icon.colorClass} border-r-4 ${item.icon.borderClass}` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}
                 >
                   <div
                     className={
@@ -878,7 +1204,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                   )}
                 </Link>
               ))}
-            {(isAdminTier || userDomainsList.length > 1) && (
+            {((isAdminTier || userDomainsList.length > 1) && !isAgent) && (
               <div>
                 <button
                   onClick={() => {
@@ -889,7 +1215,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                       return next;
                     });
                   }}
-                  className={`w-full flex items-center gap-4 px-6 py-3 transition-all ${location.pathname.startsWith("/portal/bgi/")
+                  className={`w-full flex items-center ${isSidebarOpen ? "gap-4 px-6" : "justify-center px-0"} py-3 transition-all ${location.pathname.startsWith("/portal/bgi/")
                     ? "bg-red-50 text-red-600 border-r-4 border-red-600"
                     : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                     }`}
@@ -928,7 +1254,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
 
             )}
             {dynamicMenu
-              .filter((item) => item.path !== "/portal/dashboard")
+              .filter((item) => item.path !== "/portal/dashboard" && !SETTINGS_PATHS.includes(item.path) && item.visible)
               .map((item) => {
                 const isDomainMenu = item.path.startsWith("/portal/domain/");
                 if (!isDomainMenu) {
@@ -937,7 +1263,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                       key={item.path}
                       to={item.path}
                       onClick={triggerMenuRefresh}
-                      className={`flex items-center gap-4 px-6 py-3 transition-all ${location.pathname === item.path ? `${item.icon.bgClass} ${item.icon.colorClass} border-r-4 ${item.icon.borderClass}` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                      className={`flex items-center ${isSidebarOpen ? "gap-4 px-6" : "justify-center px-0"} py-3 transition-all ${location.pathname === item.path ? `${item.icon.bgClass} ${item.icon.colorClass} border-r-4 ${item.icon.borderClass}` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                         }`}
                     >
                       <div
@@ -951,7 +1277,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                     </Link>
                   );
                 }
-                const domainSubMenu = buildDomainSubMenu(item.path);
+                const domainSubMenu = buildDomainSubMenu(item.path, item.name);
                 const isCurrentDomain = location.pathname === item.path;
                 const isDomainGroupActive = location.pathname.startsWith(item.path);
                 const isOpen = !!openDomainMenus[item.path];
@@ -1016,16 +1342,100 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                             {sub.name}
                           </Link>
                         ))}
+
+                        {item.name === 'Lead Center' && isSuperAdmin && agentCompanies.length > 0 && (
+                          <div className="pt-2 border-t border-slate-100 mt-2" />
+                        )}
                       </div>
                     )}
                   </div>
                 );
               })}
+
+            {(() => {
+              const settingsMenuItems = dynamicMenu.filter(item => SETTINGS_PATHS.includes(item.path));
+              const isSettingsActive = SETTINGS_PATHS.some(p => location.pathname.startsWith(p));
+              if (settingsMenuItems.length === 0) return null;
+
+              return (
+                <div>
+                  {!isSidebarOpen ? (
+                    <button
+                      onClick={() => {
+                        setIsSidebarOpen(true);
+                        setIsSettingsOpen(true);
+                        setIsBgiMenuOpen(false);
+                        setOpenDomainMenus({});
+                      }}
+                      className={`w-full flex items-center justify-center py-3 transition-all border-l-4 ${isSettingsActive
+                        ? "bg-indigo-50 text-indigo-600 border-indigo-600"
+                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-transparent"
+                        }`}
+                      title="Settings"
+                    >
+                      <div className={isSettingsActive ? "text-indigo-600" : "text-slate-400 group-hover:text-slate-600"}>
+                        <Settings size={20} />
+                      </div>
+                    </button>
+                  ) : (
+                    <div>
+                      <button
+                        onClick={() => {
+                          setIsSettingsOpen((prev) => {
+                            const next = !prev;
+                            if (next) {
+                              setIsBgiMenuOpen(false);
+                              setOpenDomainMenus({});
+                            }
+                            return next;
+                          });
+                        }}
+                        className={`w-full flex items-center gap-4 px-6 py-3 transition-all ${isSettingsActive
+                          ? "bg-indigo-50 text-indigo-600 border-r-4 border-indigo-600"
+                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          }`}
+                      >
+                        <div className={isSettingsActive ? "text-indigo-500" : "text-slate-400"}>
+                          <Settings size={20} />
+                        </div>
+                        <span className="text-sm font-medium flex-1 text-left">
+                          Settings
+                        </span>
+                        {isSettingsOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                      </button>
+                      {isSettingsOpen && (
+                        <div className="ml-12 mr-3 mt-1 space-y-1">
+                          {settingsMenuItems.map((sub) => {
+                            const isSubActive = location.pathname.startsWith(sub.path);
+                            return (
+                              <Link
+                                key={sub.path}
+                                to={sub.path}
+                                onClick={triggerMenuRefresh}
+                                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold transition-all ${isSubActive
+                                  ? `${sub.icon.bgClass} ${sub.icon.colorClass}`
+                                  : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                                  }`}
+                              >
+                                <div className={isSubActive ? sub.icon.colorClass : "text-slate-400"}>
+                                  {sub.icon?.icon && React.cloneElement(sub.icon.icon, { size: 16 })}
+                                </div>
+                                <span>{sub.name}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </nav>
           <div className="p-4 border-t border-slate-200">
             <button
               onClick={onLogout}
-              className="flex items-center gap-4 w-full px-4 py-3 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all"
+              className={`flex items-center ${isSidebarOpen ? "gap-4 px-6" : "justify-center px-0"} py-3 w-full text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all`}
             >
               <LogOut size={20} />
               {isSidebarOpen && (
@@ -1036,6 +1446,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
         </aside>
         <div className="flex-1 flex flex-col min-w-0">
           <header className="h-16 bg-white border-b flex items-center justify-between px-8 shrink-0 shadow-sm z-40">
+            {/* Side toggle button removed from header as sidebar is now always visible in mini-mode */}
             {/* SEARCH BOX */}
             <div
               className="flex items-center flex-1 max-w-md relative"
@@ -1108,7 +1519,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
               {/* IMPORT & ENQUIRY */}
               <button
                 onClick={handleExcelImport}
-                className="hidden md:flex items-center justify-center p-2.5 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-all shadow-sm"
+                className="flex items-center justify-center p-2.5 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-all shadow-sm"
                 title="Import Leads"
               >
                 <ImportIcon size={20} />
@@ -1445,7 +1856,7 @@ ${isSelected
             )}
             <div className="flex justify-end mt-8 pb-4">
               <p className="text-[12px] text-slate-300 font-medium ">
-                Bluestone Group of Institutions V1.4.0
+                {isAgent && user?.company_name ? user.company_name : "Bluestone Group of Institutions"} V1.4.0
               </p>
             </div>
           </main>
@@ -1466,36 +1877,44 @@ ${isSelected
                 </button>
               </div>
               <form onSubmit={handleEnquirySubmit} className="p-6 space-y-4">
-                {/* Domain Selection */}
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase">
-                    Target Domain
-                  </label>
-                  <select
-                    value={enquiryData.domain}
-                    onChange={(e) => {
-                      setValidationErrors((prev) => ({ ...prev, domain: null })); // Clear error on change
-                      setEnquiryData((prev) => ({
-                        ...prev,
-                        domain: e.target.value,
-                        interested_in: "",
-                      }));
-                    }}
-                    className={`w-full p-2.5 border rounded-lg bg-slate-50 text-sm outline-none focus:ring-2 ${validationErrors.domain ? "border-red-500 ring-red-500/20" : "ring-red-500/20"}`}
-                  >
-                    <option value="">Select Domain</option>
-                    {sortedMasterData.map((d) => (
-                      <option key={d.id} value={d.name}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                  {validationErrors.domain && (
-                    <p className="text-[10px] text-red-500 font-bold uppercase">
-                      {validationErrors.domain}
-                    </p>
-                  )}
-                </div>
+                {/* Domain Selection - Hidden for Agents */}
+                {!isAgent && (
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black text-slate-400 uppercase">
+                      Target Domain
+                    </label>
+                    {accessibleEnquiryDomains.length > 1 ? (
+                      <select
+                        value={enquiryData.domain}
+                        onChange={(e) => {
+                          setValidationErrors((prev) => ({ ...prev, domain: null })); // Clear error on change
+                          setEnquiryData((prev) => ({
+                            ...prev,
+                            domain: e.target.value,
+                            interested_in: "",
+                          }));
+                        }}
+                        className={`w-full p-2.5 border rounded-lg bg-slate-50 text-sm outline-none focus:ring-2 ${validationErrors.domain ? "border-red-500 ring-red-500/20" : "ring-red-500/20"}`}
+                      >
+                        <option value="">Select Domain</option>
+                        {accessibleEnquiryDomains.map((d) => (
+                          <option key={d.id} value={d.name}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="w-full p-2.5 border rounded-lg bg-slate-100 text-sm font-bold text-slate-700 border-slate-200">
+                        {accessibleEnquiryDomains[0]?.name || "No Domain Access"}
+                      </div>
+                    )}
+                    {validationErrors.domain && (
+                      <p className="text-[10px] text-red-500 font-bold uppercase">
+                        {validationErrors.domain}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {/* CATEGORY SELECTION */}
                 <div className="space-y-1">
                   <label className="text-[10px] font-black text-slate-400 uppercase">
@@ -1606,11 +2025,11 @@ ${isSelected
                   <div className="space-y-1">
                     <input
                       type="tel"
-                      placeholder="Phone (10 digits)"
+                      placeholder="Phone Number"
                       value={enquiryData.phone}
                       onChange={(e) => {
-                        const val = e.target.value.replace(/\D/g, ""); // Only allow numbers
-                        if (val.length <= 10) {
+                        const val = e.target.value;
+                        if (val.length <= 20) {
                           setValidationErrors((prev) => ({
                             ...prev,
                             phone: null,

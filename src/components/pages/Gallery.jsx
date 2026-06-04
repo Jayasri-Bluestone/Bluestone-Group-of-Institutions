@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Maximize2, X, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../../apiConfig';
+import SEO from '../SEO';
 
 export function GalleryPage() {
   const [filter, setFilter] = useState('All');
@@ -44,6 +45,10 @@ export function GalleryPage() {
 
   return (
     <main className="min-h-screen pt-28 pb-20 bg-gray-50/50">
+      <SEO 
+        title="Gallery" 
+        description="Explore the moments and milestones at Bluestone Group of Institutions through our gallery. Images from IAS Academy, Tech Park, events, and more."
+      />
       <div className="max-w-7xl mx-auto px-6">
         
         {/* Header */}

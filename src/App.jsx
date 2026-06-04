@@ -1,3 +1,4 @@
+
 "use client";
 
 import { BrowserRouter as Router, Routes, Route, useLocation, Navigate, Outlet, useParams } from 'react-router-dom';
@@ -13,6 +14,7 @@ import { Logos } from './components/Logos';
 import { Contact } from './components/Contact';
 import { Footer } from './components/Footer';
 import AboutBluestone from './components/AboutBluestone';
+import SEO from './components/SEO';
 
 
 // --- PAGE IMPORTS ---
@@ -40,6 +42,7 @@ import { AdminCareers } from './components/Login/AdminCareer';
 import AdminApplicants from './components/Login/AdminApplicants';
 import AdminSettings from './components/Login/AdminSettings';
 import { AdminMediaManager } from './components/Login/AdminMediaManager';
+import AdminTeam from './components/Login/AdminTeam';
 
 // --- PORTAL CRM IMPORTS (The /login side) ---
 import Layout from './components/Admin Panel/Layout/Layout';
@@ -56,6 +59,7 @@ import LoginPage from './components/Admin Panel/Login/Login';
 import Profile from './components/Admin Panel/Sidebar/Profile';
 import UserEfficiency from './components/Admin Panel/Sidebar/UserEfficiency';
 import DeletedLeads from './components/Admin Panel/Sidebar/DeletedLeads';
+import CountryDetails from './components/Admin Panel/Sidebar/CountryDetails';
 
 import { RequireAuth, RequireTier, RequireStaffWithMultipleDomains } from './components/RequireAuth';
 
@@ -91,6 +95,7 @@ const DomainResolver = ({ user }) => {
     'bluestone-elite-sports': 'Bluestone Elite Sports',
     'bluestone-preschool': 'Bluestone Preschool',
     'bluestone-startup': 'Bluestone Startup',
+    'lead-center': 'Lead Center',
   };
   const domainName = mapping[slug] || slug.replace(/-/g, ' ');
   return <DomainPage key={`${slug}${search}`} domain={domainName} user={user} />;
@@ -157,9 +162,10 @@ export default function App() {
           });
           if (res.ok) {
             const data = await res.json();
+            localStorage.setItem('user', JSON.stringify(data));
             setAuth(prev => ({ ...prev, user: data }));
-          } else if (res.status === 401) {
-            // Only log out on explicit unauthorized error
+          } else if (res.status === 401 || res.status === 403) {
+            // Log out on explicit unauthorized or forbidden token error
             handleLogout();
           }
         } catch (error) {
@@ -192,7 +198,8 @@ export default function App() {
     if (user?.tier) return user.tier;
     const r = user?.role || '';
     if (['Main Admin', 'MD', 'GM', 'Super Admin'].includes(r)) return 'SUPER_ADMIN';
-    if (['TL', 'Coordinator', 'Head', 'Admin'].includes(r)) return 'ADMIN';
+    if (['TL', 'Coordinator', 'Head', 'Admin', 'Agent Admin', 'Franchise'].includes(r)) return 'ADMIN';
+    if (['Staff', 'Agent Staff'].includes(r)) return 'STAFF';
     return 'STAFF';
   };  
 
@@ -252,6 +259,10 @@ export default function App() {
         <Route element={<PublicLayout />}>
           <Route path="/" element={
             <>
+              <SEO 
+                title="Professional Services in Coimbatore" 
+                description="Bluestone Group of Institutions is a leading business conglomerate providing diverse services in education, consulting, technology, and more. Empowering growth through innovation."
+              />
               <Hero />
               <BusinessFocus />
               <AboutBluestone />
@@ -281,7 +292,7 @@ export default function App() {
 
 
         {/* --- 3. ADMIN CMS ROUTES (/admin) --- */}
-        {auth.isAuthenticated ? (
+        {localStorage.getItem('adminToken') ? (
           <Route path="/admin" element={<AdminLayout onLogout={handleLogout} />}>
             <Route index element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="dashboard" element={<AdminDashboard />} />
@@ -290,6 +301,7 @@ export default function App() {
             <Route path="careers" element={<AdminCareers jobs={jobs} setJobs={setJobs} />} />
             <Route path="applicants" element={<AdminApplicants />} />
             <Route path="media" element={<AdminMediaManager />} />
+            <Route path="team" element={<AdminTeam />} />
             <Route path="settings" element={<AdminSettings />} />
           </Route>
         ) : (
@@ -318,6 +330,7 @@ export default function App() {
               <Route path="domain/:slug" element={<DomainResolver user={auth.user} />} />
               <Route path="domain/:slug/lead/:leadId" element={<LeadDetailsResolver user={auth.user} />} />
               <Route path="live-feed-calendar" element={<LiveFeedCalendar user={auth.user} />} />
+              <Route path="country-details" element={<CountryDetails user={auth.user} />} />
 
               {/* BGI Group Restricted Route */}
               <Route element={<RequireStaffWithMultipleDomains user={auth.user} />}>
@@ -327,20 +340,17 @@ export default function App() {
               {/* Admin/SuperAdmin Restricted Routes */}
               <Route element={<RequireTier user={auth.user} allowedTiers={['ADMIN', 'SUPER_ADMIN']} />}>
                 <Route path="live-feed" element={<LiveFeedManager user={auth.user} />} />
-                <Route path="master" element={<MasterManagement user={auth.user} />} />
+                <Route path="user-management" element={<UserManagement user={auth.user} />} />
               </Route>
 
               {/* SuperAdmin ONLY Routes */}
               <Route element={<RequireTier user={auth.user} allowedTiers={['SUPER_ADMIN']} />}>
-                <Route path="user-management" element={<UserManagement user={auth.user} />} />
+                <Route path="master" element={<MasterManagement user={auth.user} />} />
                 <Route path="efficiency" element={<UserEfficiency user={auth.user} />} />
                 <Route path="deleted-enquiries" element={<DeletedLeads user={auth.user} />} />
               </Route>
 
-              {/* Admin specific redirect */}
-              <Route element={<RequireTier user={auth.user} allowedTiers={['ADMIN']} />}>
-                <Route path="user-management" element={<Navigate to="/portal/master" replace />} />
-              </Route>
+
 
               {/* Catch-all WITHIN portal layout */}
               <Route path="*" element={<Navigate to="/portal/dashboard" replace />} />

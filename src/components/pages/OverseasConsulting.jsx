@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plane, Globe, Users, Award, TrendingUp, MapPin, Star, ShieldCheck } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
+import SEO from '../SEO';
 
 export function OverseasConsulting() {
   const navigate = useNavigate();
@@ -77,6 +78,10 @@ export function OverseasConsulting() {
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO 
+        title="Overseas Consulting" 
+        description="Your gateway to global success. We provide expert guidance for studying abroad, visa assistance, and international career counseling."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-20 overflow-hidden bg-slate-50">
         <motion.div

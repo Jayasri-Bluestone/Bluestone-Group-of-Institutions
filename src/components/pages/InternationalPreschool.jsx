@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
+import SEO from '../SEO';
 import Slider from "react-slick";
 import "slick-carousel/slick/slick.css"; 
 import "slick-carousel/slick/slick-theme.css";
@@ -100,6 +101,10 @@ export function InternationalPreschool() {
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO 
+        title="International Preschool" 
+        description="Nurturing young minds with a world-class international curriculum. Bluestone International Preschool provides a safe and stimulating environment for early childhood education."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-20 overflow-hidden bg-gradient-to-b from-rose-50 to-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">

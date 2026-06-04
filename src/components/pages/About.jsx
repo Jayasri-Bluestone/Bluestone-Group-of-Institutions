@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { API_BASE_URL } from "../../apiConfig";
+import SEO from '../SEO';
 
 export function AboutPage() {
   const [media, setMedia] = useState({});
@@ -107,6 +108,10 @@ export function AboutPage() {
 
   return (
     <main className="pt-16">
+      <SEO 
+        title="About Us | Our Vision & Services" 
+        description="Learn about Bluestone Group of Institutions' history, vision, and the leadership team driving innovation and excellence across multiple industries."
+      />
       {/* Hero Section */}
       <section id="about" className="py-20 bg-gradient-to-b from-white via-red-50/30 to-white relative overflow-hidden scroll-mt-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">

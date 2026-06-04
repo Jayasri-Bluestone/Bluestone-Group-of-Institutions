@@ -1,4 +1,34 @@
+import { toast } from 'react-hot-toast';
+import { API_BASE_URL_PORTAL } from '../apiConfig';
+
+const hasExportPermission = () => {
+  try {
+    const userStr = localStorage.getItem('user');
+    if (!userStr) return false;
+    const user = JSON.parse(userStr);
+    return user?.can_export_copy === 1 || user?.can_export_copy === true;
+  } catch (e) {
+    return false;
+  }
+};
+
 export const exportToCsv = async (filename, columns, rows, options = {}) => {
+  if (!hasExportPermission()) {
+    toast.error("Security Alert: You do not have permission to export data.");
+    // Report violation dynamically
+    fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${localStorage.getItem("token")}`,
+      },
+      body: JSON.stringify({ 
+        actionType: "CSV Data Export Attempt", 
+        details: `Attempted to export data to file: ${filename || 'Unknown CSV File'}` 
+      }),
+    }).catch(err => console.error(err));
+    return false;
+  }
   if (!Array.isArray(columns) || columns.length === 0) return;
   const safeRows = Array.isArray(rows) ? rows : [];
 

@@ -1,4 +1,17 @@
 import * as XLSX from 'xlsx';
+import { toast } from 'react-hot-toast';
+import { API_BASE_URL_PORTAL } from '../apiConfig';
+
+const hasExportPermission = () => {
+  try {
+    const userStr = localStorage.getItem('user');
+    if (!userStr) return false;
+    const user = JSON.parse(userStr);
+    return user?.can_export_copy === 1 || user?.can_export_copy === true;
+  } catch (e) {
+    return false;
+  }
+};
 
 /**
  * Formats granular activity data into a matrix-style report for Overall Detailed Export.
@@ -112,6 +125,22 @@ export const formatIndividualReport = (user, data) => {
 };
 
 export const downloadExcelAOA = async (aoa, filename) => {
+    if (!hasExportPermission()) {
+        toast.error("Security Alert: You do not have permission to export data.");
+        // Report violation dynamically
+        fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${localStorage.getItem("token")}`,
+            },
+            body: JSON.stringify({ 
+                actionType: "Report Performance Export Attempt", 
+                details: `Attempted to export report AOA data to file: ${filename || 'Unknown Report File'}` 
+            }),
+        }).catch(err => console.error(err));
+        return false;
+    }
     const worksheet = XLSX.utils.aoa_to_sheet(aoa);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Performance Data");

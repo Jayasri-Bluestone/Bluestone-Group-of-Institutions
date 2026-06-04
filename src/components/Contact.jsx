@@ -9,6 +9,7 @@ import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 
 import { API_BASE_URL_PORTAL } from '../apiConfig';
+import SEO from './SEO';
 
 
 
@@ -40,11 +41,11 @@ export function Contact() {
     }
 
     // Phone: Required, basic numeric check (adjust regex for your region)
-    const phoneRegex = /^[0-9\s+]{10,15}$/;
+    const phoneRegex = /^\+?[0-9\s-]{7,20}$/;
     if (!formData.phone.trim()) {
       newErrors.phone = "Phone number is required";
     } else if (!phoneRegex.test(formData.phone)) {
-      newErrors.phone = "Enter a valid phone number (min 10 digits)";
+      newErrors.phone = "Enter a valid phone number";
     }
 
     // Email: Required, standard regex
@@ -128,6 +129,10 @@ export function Contact() {
 
   return (
     <section id="contact" className="py-24 bg-white relative overflow-hidden">
+      <SEO 
+        title="Contact Us" 
+        description="Get in touch with Bluestone Group of Institutions. Reach out to our strategic team for inquiries regarding education, consulting, technology, and more."
+      />
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}

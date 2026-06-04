@@ -10,6 +10,7 @@ import {
 import { motion } from 'framer-motion';
 import { Button } from '../ui/button';
 import { API_BASE_URL } from '../../apiConfig';
+import SEO from '../SEO';
 
 export function LanguageHub() {
   const navigate = useNavigate();
@@ -76,6 +77,10 @@ export function LanguageHub() {
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO 
+        title="Language Hub" 
+        description="Master a new language through scientific immersion. Native coaches and interactive methods for fluent global communication."
+      />
       {/* Hero Section */}
       <section className="relative pt-24 pb-20 overflow-hidden bg-slate-50">
         <motion.div

@@ -1,4 +1,17 @@
 import * as XLSX from 'xlsx';
+import { toast } from 'react-hot-toast';
+import { API_BASE_URL_PORTAL } from '../apiConfig';
+
+const hasExportPermission = () => {
+  try {
+    const userStr = localStorage.getItem('user');
+    if (!userStr) return false;
+    const user = JSON.parse(userStr);
+    return user?.can_export_copy === 1 || user?.can_export_copy === true;
+  } catch (e) {
+    return false;
+  }
+};
 
 /**
  * Export data to an Excel (.xlsx) file with a "Save As" dialog if supported.
@@ -8,6 +21,22 @@ import * as XLSX from 'xlsx';
  * @param {Array} rows - Array of data objects.
  */
 export const exportToExcel = async (filename, columns, rows) => {
+  if (!hasExportPermission()) {
+    toast.error("Security Alert: You do not have permission to export data.");
+    // Report violation dynamically
+    fetch(`${API_BASE_URL_PORTAL}/api/security/log-violation`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${localStorage.getItem("token")}`,
+      },
+      body: JSON.stringify({ 
+        actionType: "Excel Data Export Attempt", 
+        details: `Attempted to export data to file: ${filename || 'Unknown Excel File'}` 
+      }),
+    }).catch(err => console.error(err));
+    return false;
+  }
   if (!Array.isArray(columns) || columns.length === 0) return;
   const safeRows = Array.isArray(rows) ? rows : [];
 
