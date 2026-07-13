@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
+import { useQueryClient } from '@tanstack/react-query';
 import { formatToLocalDateTime } from '../../../utils/timeUtils';
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
@@ -24,6 +25,7 @@ const viewConfig = {
 };
 
 const BGILeads = ({ user }) => {
+  const queryClient = useQueryClient();
   const getTier = (u) => {
     if (u?.tier) return u.tier;
     const r = u?.role || '';
@@ -64,9 +66,63 @@ const BGILeads = ({ user }) => {
   const [activeSubModal, setActiveSubModal] = useState(null); // 'update_remarks' or 'compose_mail' or null
   const [remarksText, setRemarksText] = useState("");
   const [isSavingSubModal, setIsSavingSubModal] = useState(false);
-  
+
   // Composer States
   const [composerDraft, setComposerDraft] = useState({
+    subject: "",
+    description: "",
+    includeCandidateBCC: true,
+    recipientUserIds: [],
+    systemRecipientIds: [],
+    agentRecipientIds: [],
+    primarySystemEmailId: "",
+    attachment: null,
+    attachmentName: "",
+    attachmentType: ""
+  });
+  const [composerStaff, setComposerStaff] = useState([]);
+  const [composerSystemEmails, setComposerSystemEmails] = useState([]);
+  const [composerAgentEmails, setComposerAgentEmails] = useState([]);
+  const [loadingComposerData, setLoadingComposerData] = useState(false);
+
+  const toggleSystemRecipient = (id) => {
+    const idNum = Number(id);
+    setComposerDraft(prev => {
+      const list = prev.systemRecipientIds || [];
+      const exists = list.includes(idNum);
+      return {
+        ...prev,
+        systemRecipientIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
+      };
+    });
+  };
+
+  const toggleAgentRecipient = (id) => {
+    const idNum = Number(id);
+    setComposerDraft(prev => {
+      const list = prev.agentRecipientIds || [];
+      const exists = list.includes(idNum);
+      return {
+        ...prev,
+        agentRecipientIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
+      };
+    });
+  };
+
+  const toggleRecipient = (staffId) => {
+    const idNum = Number(staffId);
+    setComposerDraft(prev => {
+      const list = prev.recipientUserIds || [];
+      const exists = list.includes(idNum);
+      return {
+        ...prev,
+        recipientUserIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
+      };
+    });
+  };
+
+  const openComposeMail = async (lead) => {
+    setComposerDraft({
       subject: "",
       description: "",
       includeCandidateBCC: true,
@@ -77,191 +133,137 @@ const BGILeads = ({ user }) => {
       attachment: null,
       attachmentName: "",
       attachmentType: ""
-  });
-  const [composerStaff, setComposerStaff] = useState([]);
-  const [composerSystemEmails, setComposerSystemEmails] = useState([]);
-  const [composerAgentEmails, setComposerAgentEmails] = useState([]);
-  const [loadingComposerData, setLoadingComposerData] = useState(false);
+    });
+    setComposerStaff([]);
+    setComposerSystemEmails([]);
+    setComposerAgentEmails([]);
+    setActiveSubModal('compose_mail');
+    setLoadingComposerData(true);
+    try {
+      const token = localStorage.getItem('token');
+      const headers = { 'Authorization': `Bearer ${token}` };
 
-  const toggleSystemRecipient = (id) => {
-      const idNum = Number(id);
-      setComposerDraft(prev => {
-          const list = prev.systemRecipientIds || [];
-          const exists = list.includes(idNum);
-          return {
-              ...prev,
-              systemRecipientIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
-          };
-      });
-  };
-  
-  const toggleAgentRecipient = (id) => {
-      const idNum = Number(id);
-      setComposerDraft(prev => {
-          const list = prev.agentRecipientIds || [];
-          const exists = list.includes(idNum);
-          return {
-              ...prev,
-              agentRecipientIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
-          };
-      });
-  };
-  
-  const toggleRecipient = (staffId) => {
-      const idNum = Number(staffId);
-      setComposerDraft(prev => {
-          const list = prev.recipientUserIds || [];
-          const exists = list.includes(idNum);
-          return {
-              ...prev,
-              recipientUserIds: exists ? list.filter(x => x !== idNum) : [...list, idNum]
-          };
-      });
-  };
+      // 1. Fetch domain staff
+      const staffRes = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${lead.id}/domain-staff`, { headers });
+      if (staffRes.ok) {
+        const staff = await staffRes.json();
+        setComposerStaff(Array.isArray(staff) ? staff : []);
 
-  const openComposeMail = async (lead) => {
-      setComposerDraft({
-          subject: "",
-          description: "",
-          includeCandidateBCC: true,
-          recipientUserIds: [],
-          systemRecipientIds: [],
-          agentRecipientIds: [],
-          primarySystemEmailId: "",
-          attachment: null,
-          attachmentName: "",
-          attachmentType: ""
-      });
-      setComposerStaff([]);
-      setComposerSystemEmails([]);
-      setComposerAgentEmails([]);
-      setActiveSubModal('compose_mail');
-      setLoadingComposerData(true);
-      try {
-          const token = localStorage.getItem('token');
-          const headers = { 'Authorization': `Bearer ${token}` };
-          
-          // 1. Fetch domain staff
-          const staffRes = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${lead.id}/domain-staff`, { headers });
-          if (staffRes.ok) {
-              const staff = await staffRes.json();
-              setComposerStaff(Array.isArray(staff) ? staff : []);
-              
-              // Pre-populate with current user if they are in the list
-              if (user?.id && staff.some(s => Number(s.id) === Number(user.id))) {
-                  setComposerDraft(prev => ({ ...prev, recipientUserIds: [Number(user.id)] }));
-              }
-          }
-          
-          // 2. Fetch managed system emails
-          const sysRes = await fetch(`${API_BASE_URL_PORTAL}/api/master/system-emails`, { headers });
-          if (sysRes.ok) {
-              const sys = await sysRes.json();
-              setComposerSystemEmails(Array.isArray(sys) ? sys.filter(e => Number(e.is_active) === 1) : []);
-          }
-          
-          // 3. Fetch agent emails if company_name matches
-          if (lead.company_name && !['-', 'Bluestone', 'BGOI', 'Bluestone Group of Institutions'].includes(lead.company_name)) {
-              const agentRes = await fetch(`${API_BASE_URL_PORTAL}/api/agent-mail?company_name=${encodeURIComponent(lead.company_name)}`, { headers });
-              if (agentRes.ok) {
-                  const agents = await agentRes.json();
-                  setComposerAgentEmails(Array.isArray(agents) ? agents : []);
-              }
-          }
-      } catch (err) {
-          console.error("Error loading composer data:", err);
-          toast.error("Failed to load recipient contacts");
-      } finally {
-          setLoadingComposerData(false);
+        // Pre-populate with current user if they are in the list
+        if (user?.id && staff.some(s => Number(s.id) === Number(user.id))) {
+          setComposerDraft(prev => ({ ...prev, recipientUserIds: [Number(user.id)] }));
+        }
       }
+
+      // 2. Fetch managed system emails
+      const sysRes = await fetch(`${API_BASE_URL_PORTAL}/api/master/system-emails`, { headers });
+      if (sysRes.ok) {
+        const sys = await sysRes.json();
+        setComposerSystemEmails(Array.isArray(sys) ? sys.filter(e => Number(e.is_active) === 1) : []);
+      }
+
+      // 3. Fetch agent emails if company_name matches
+      if (lead.company_name && !['-', 'Bluestone', 'BGOI', 'Bluestone Group of Institutions'].includes(lead.company_name)) {
+        const agentRes = await fetch(`${API_BASE_URL_PORTAL}/api/agent-mail?company_name=${encodeURIComponent(lead.company_name)}`, { headers });
+        if (agentRes.ok) {
+          const agents = await agentRes.json();
+          setComposerAgentEmails(Array.isArray(agents) ? agents : []);
+        }
+      }
+    } catch (err) {
+      console.error("Error loading composer data:", err);
+      toast.error("Failed to load recipient contacts");
+    } finally {
+      setLoadingComposerData(false);
+    }
   };
 
   const handleUpdateRemarksSubmit = async (leadId) => {
-      if (!remarksText.trim()) {
-          toast.error("Please enter remark text.");
-          return;
+    if (!remarksText.trim()) {
+      toast.error("Please enter remark text.");
+      return;
+    }
+    setIsSavingSubModal(true);
+    const tid = toast.loading("Saving remarks...");
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/remarks`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({ leadId: Number(leadId), remarks: remarksText })
+      });
+      if (res.ok) {
+        toast.success("Remarks updated successfully!", { id: tid });
+
+        // Update remarks in lead row inside table state
+        setData(prev => ({
+          ...prev,
+          leads: prev.leads.map(l => l.id === leadId ? { ...l, remarks: remarksText } : l)
+        }));
+
+        setActiveSubModal(null);
+        fetchLeadRemarksHistory(leadId, remarksHistoryModal.candidateName);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.msg || "Failed to update remarks", { id: tid });
       }
-      setIsSavingSubModal(true);
-      const tid = toast.loading("Saving remarks...");
-      try {
-          const token = localStorage.getItem('token');
-          const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/remarks`, {
-              method: "PUT",
-              headers: {
-                  "Content-Type": "application/json",
-                  "Authorization": `Bearer ${token}`
-              },
-              body: JSON.stringify({ leadId: Number(leadId), remarks: remarksText })
-          });
-          if (res.ok) {
-              toast.success("Remarks updated successfully!", { id: tid });
-              
-              // Update remarks in lead row inside table state
-              setData(prev => ({
-                  ...prev,
-                  leads: prev.leads.map(l => l.id === leadId ? { ...l, remarks: remarksText } : l)
-              }));
-              
-              setActiveSubModal(null);
-              fetchLeadRemarksHistory(leadId, remarksHistoryModal.candidateName);
-          } else {
-              const errData = await res.json().catch(() => ({}));
-              toast.error(errData.msg || "Failed to update remarks", { id: tid });
-          }
-      } catch (err) {
-          console.error(err);
-          toast.error("Network error. Failed to save remarks.", { id: tid });
-      } finally {
-          setIsSavingSubModal(false);
-      }
+    } catch (err) {
+      console.error(err);
+      toast.error("Network error. Failed to save remarks.", { id: tid });
+    } finally {
+      setIsSavingSubModal(false);
+    }
   };
 
   const handleComposerSendMail = async (lead, sendMail = true) => {
-      if (!composerDraft.subject.trim() || !composerDraft.description.trim()) {
-          toast.error("Subject and Description are required");
-          return;
+    if (!composerDraft.subject.trim() || !composerDraft.description.trim()) {
+      toast.error("Subject and Description are required");
+      return;
+    }
+    setIsSavingSubModal(true);
+    const label = sendMail ? "Saving & sending mail..." : "Saving message...";
+    const tid = toast.loading(label);
+    try {
+      const token = localStorage.getItem('token');
+      const payload = {
+        ref_id: lead.id,
+        subject: composerDraft.subject,
+        description: composerDraft.description,
+        recipientUserIds: composerDraft.recipientUserIds,
+        systemRecipientIds: composerDraft.systemRecipientIds,
+        agentRecipientIds: composerDraft.agentRecipientIds,
+        primaryRecipientId: composerDraft.primarySystemEmailId,
+        includeCandidateBCC: composerDraft.includeCandidateBCC,
+        attachment_base64: composerDraft.attachment,
+        attachment_name: composerDraft.attachmentName,
+        attachment_type: composerDraft.attachmentType,
+        send_mail: sendMail
+      };
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${lead.id}/remark-messages/send`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        toast.success(sendMail ? "Mail sent successfully!" : "Remarks message saved locally!", { id: tid });
+        setActiveSubModal(null);
+        fetchLeadRemarksHistory(lead.id, remarksHistoryModal.candidateName);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.msg || errData.error || "Failed to save/send message", { id: tid });
       }
-      setIsSavingSubModal(true);
-      const label = sendMail ? "Saving & sending mail..." : "Saving message...";
-      const tid = toast.loading(label);
-      try {
-          const token = localStorage.getItem('token');
-          const payload = {
-              ref_id: lead.id,
-              subject: composerDraft.subject,
-              description: composerDraft.description,
-              recipientUserIds: composerDraft.recipientUserIds,
-              systemRecipientIds: composerDraft.systemRecipientIds,
-              agentRecipientIds: composerDraft.agentRecipientIds,
-              primaryRecipientId: composerDraft.primarySystemEmailId,
-              includeCandidateBCC: composerDraft.includeCandidateBCC,
-              attachment_base64: composerDraft.attachment,
-              attachment_name: composerDraft.attachmentName,
-              attachment_type: composerDraft.attachmentType,
-              send_mail: sendMail
-          };
-          const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${lead.id}/remark-messages/send`, {
-              method: "POST",
-              headers: {
-                  "Content-Type": "application/json",
-                  "Authorization": `Bearer ${token}`
-              },
-              body: JSON.stringify(payload)
-          });
-          if (res.ok) {
-              toast.success(sendMail ? "Mail sent successfully!" : "Remarks message saved locally!", { id: tid });
-              setActiveSubModal(null);
-              fetchLeadRemarksHistory(lead.id, remarksHistoryModal.candidateName);
-          } else {
-              const errData = await res.json().catch(() => ({}));
-              toast.error(errData.msg || errData.error || "Failed to save/send message", { id: tid });
-          }
-      } catch (err) {
-          console.error(err);
-          toast.error("Network error. Failed to save/send.", { id: tid });
-      } finally {
-          setIsSavingSubModal(false);
-      }
+    } catch (err) {
+      console.error(err);
+      toast.error("Network error. Failed to save/send.", { id: tid });
+    } finally {
+      setIsSavingSubModal(false);
+    }
   };
 
   const [search, setSearch] = useState("");
@@ -497,6 +499,27 @@ const BGILeads = ({ user }) => {
   }, [domain, companyFilter, sourceType, user.id]); // re-fetch whenever the domain, company filter or source type changes
 
   const fetchLeads = async (pageParam = null, limitParam = null) => {
+
+        const customFetch = async (url, fetchOptions) => {
+            const queryKey = ['fetchCacheBGI', url];
+            const data = await queryClient.fetchQuery({
+                queryKey,
+                queryFn: async () => {
+                    const r = await fetch(url, fetchOptions);
+                    const status = r.status;
+                    const ok = r.ok;
+                    const json = await r.json().catch(() => ({}));
+                    return { status, ok, json };
+                },
+                staleTime: 5 * 60 * 1000,
+            });
+            return {
+                status: data.status,
+                ok: data.ok,
+                json: async () => data.json
+            };
+        };
+
     setLoading(true);
     try {
       const currentFilters = {
@@ -563,7 +586,7 @@ const BGILeads = ({ user }) => {
         if (companyFilter !== "All") params.set("company_name", companyFilter);
         if (sourceType !== "All") params.set("source_type", sourceType);
 
-        const allRes = await fetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
+        const allRes = await customFetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
         });
         if (!allRes.ok) {
@@ -652,7 +675,7 @@ const BGILeads = ({ user }) => {
         if (companyFilter !== "All") params.set("company_name", companyFilter);
         if (sourceType !== "All") params.set("source_type", sourceType);
 
-        const allRes = await fetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
+        const allRes = await customFetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
         });
         if (!allRes.ok) {
@@ -747,7 +770,7 @@ const BGILeads = ({ user }) => {
       if (companyFilter !== "All") params.set("company_name", companyFilter);
       if (sourceType !== "All") params.set("source_type", sourceType);
 
-      const res = await fetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
+      const res = await customFetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
       });
       if (!res.ok) {
@@ -799,7 +822,7 @@ const BGILeads = ({ user }) => {
         return;
       }
       toast.success(`Moved to ${newStatus}`, { id: tid });
-      fetchLeads(data.page || 1, pageSize);
+      queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => fetchLeads(data.page || 1, pageSize)));
     } catch {
       toast.error("Failed to update status", { id: tid });
     }
@@ -821,7 +844,7 @@ const BGILeads = ({ user }) => {
         return;
       }
       toast.success(`Assigned to ${staffName || "staff"}`, { id: tid });
-      fetchLeads(data.page || 1, pageSize);
+      queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => fetchLeads(data.page || 1, pageSize)));
     } catch {
       toast.error("Assignment failed", { id: tid });
     }
@@ -867,7 +890,7 @@ const BGILeads = ({ user }) => {
       toast.success(`${selectedLeadIds.length} leads assigned`, { id: tid });
       setSelectedLeadIds([]);
       setBulkAssignStaff("");
-      fetchLeads(data.page || 1, pageSize);
+      queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => fetchLeads(data.page || 1, pageSize)));
     } catch {
       toast.error("Bulk assignment failed", { id: tid });
     }
@@ -901,7 +924,7 @@ const BGILeads = ({ user }) => {
         return false;
       }
       if (!suppressToast) toast.success("Lead deleted successfully", { id: tid });
-      if (!suppressRefresh) fetchLeads(data.page || 1, pageSize);
+      if (!suppressRefresh) queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => fetchLeads(data.page || 1, pageSize)));
       return true;
     } catch {
       if (!suppressToast) toast.error("Delete failed", { id: tid });
@@ -938,7 +961,7 @@ const BGILeads = ({ user }) => {
       setDeleteModal({ show: false, ids: [], title: "" });
       setDeleteRemark("");
       setSelectedLeadIds([]);
-      fetchLeads(data.page || 1, pageSize);
+      queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => fetchLeads(data.page || 1, pageSize)));
     } catch (err) {
       toast.error("An error occurred during deletion", { id: tid });
     }
@@ -1007,7 +1030,10 @@ const BGILeads = ({ user }) => {
   };
 
   const handleEditLead = (lead) => {
-    setSelectedLead({ ...lead });
+    const parts = (lead.student_name || "").split(' ');
+    const fName = parts[0] || "";
+    const lName = parts.slice(1).join(' ');
+    setSelectedLead({ ...lead, editFirstName: fName, editLastName: lName });
     setIsEditModalOpen(true);
   };
 
@@ -1032,7 +1058,7 @@ const BGILeads = ({ user }) => {
 
       toast.success("Lead updated", { id: tid });
       setIsEditModalOpen(false);
-      fetchLeads(data.page || 1, pageSize);
+      queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => fetchLeads(data.page || 1, pageSize)));
     } catch {
       toast.error("Failed to update lead details", { id: tid });
     }
@@ -1045,7 +1071,7 @@ const BGILeads = ({ user }) => {
 
   useEffect(() => {
     const timer = setInterval(() => {
-      fetchLeads(data.page || 1, pageSize);
+      queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => fetchLeads(data.page || 1, pageSize)));
     }, AUTO_REFRESH_MS);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1288,7 +1314,7 @@ const BGILeads = ({ user }) => {
         <div className="p-3 border-b bg-slate-50 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
-              onClick={() => fetchLeads(data.page || 1, pageSize)}
+              onClick={() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => queryClient.invalidateQueries({ queryKey: ['fetchCacheBGI'] }).then(() => fetchLeads(data.page || 1, pageSize)))}
               className="p-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors"
               title="Refresh Table"
             >
@@ -1395,6 +1421,9 @@ const BGILeads = ({ user }) => {
                   <td className="p-2.5 border-r border-slate-50">
                     <p className="font-bold text-slate-800 text-[12px] whitespace-normal break-words leading-tight">{lead.student_name}</p>
                     <p className="text-[10px] text-slate-400 whitespace-normal break-words mt-0.5">{lead.lead_code || `#${lead.id}`} - {lead.domain}</p>
+                    {lead.passport_number && (
+                      <p className="text-[10px] text-blue-600 font-bold whitespace-normal break-words mt-0.5">Passport: {lead.passport_number}</p>
+                    )}
                   </td>
                   <td className="p-2.5 text-[11px] font-medium text-slate-600 border-r border-slate-50 whitespace-normal">{lead.phone}</td>
                   <td className="p-2.5 text-[11px] font-medium text-slate-600 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.domain}</td>
@@ -1517,14 +1546,43 @@ const BGILeads = ({ user }) => {
             </div>
 
             <div className="p-6 space-y-4">
-              <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase">Student Name</label>
-                <input
-                  className="w-full p-2 border rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20"
-                  value={selectedLead.student_name || ""}
-                  onChange={(e) => setSelectedLead({ ...selectedLead, student_name: e.target.value })}
-                />
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <label className="text-[10px] font-black text-slate-400 uppercase">First Name</label>
+                  <input
+                    className="w-full p-2 border rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20"
+                    value={selectedLead.editFirstName || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const last = selectedLead.editLastName || "";
+                      setSelectedLead({ ...selectedLead, editFirstName: val, student_name: `${val} ${last}`.trim() });
+                    }}
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="text-[10px] font-black text-slate-400 uppercase">Last Name</label>
+                  <input
+                    className="w-full p-2 border rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20"
+                    value={selectedLead.editLastName || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const first = selectedLead.editFirstName || "";
+                      setSelectedLead({ ...selectedLead, editLastName: val, student_name: `${first} ${val}`.trim() });
+                    }}
+                  />
+                </div>
               </div>
+              {selectedLead.domain && selectedLead.domain.toLowerCase().includes('overseas') && (
+                <div>
+                  <label className="text-[10px] font-black text-slate-400 uppercase">Passport Number</label>
+                  <input
+                    className="w-full p-2 border rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20"
+                    value={selectedLead.passport_number || ""}
+                    onChange={(e) => setSelectedLead({ ...selectedLead, passport_number: e.target.value })}
+                    placeholder="Optional unless Enrolled"
+                  />
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-[10px] font-black text-slate-400 uppercase">Email</label>
@@ -1703,14 +1761,17 @@ const BGILeads = ({ user }) => {
                             {r.author}
                           </td>
                           <td className="p-3.5 text-[11.5px] whitespace-normal break-words leading-relaxed max-w-xs md:max-w-md">
-                            {r.text}
+                            {r.type === "Message" || /<\/?[a-z][\s\S]*>/i.test(r.text) ? (
+                              <div dangerouslySetInnerHTML={{ __html: r.text }} className="[&_*]:!text-slate-700 [&_*]:!bg-transparent [&_a]:!text-blue-600 [&_a]:!underline" />
+                            ) : (
+                              r.text
+                            )}
                           </td>
                           <td className="p-3.5 text-center whitespace-nowrap">
-                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                              r.type === "Message"
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${r.type === "Message"
                                 ? "bg-blue-50 text-blue-600 border border-blue-100"
                                 : "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                            }`}>
+                              }`}>
                               {r.type === "Message" ? "Mail Send" : "Update"}
                             </span>
                           </td>
@@ -1778,8 +1839,8 @@ const BGILeads = ({ user }) => {
                       <h4 className="font-black text-slate-800 text-sm uppercase tracking-tight font-black uppercase">Update Manual Remarks</h4>
                       <p className="text-[10px] text-amber-600 font-bold uppercase tracking-wider">{remarksHistoryModal.candidateName}</p>
                     </div>
-                    <button 
-                      onClick={() => setActiveSubModal(null)} 
+                    <button
+                      onClick={() => setActiveSubModal(null)}
                       className="bg-slate-200 hover:bg-slate-300 p-1 rounded-full transition-colors"
                     >
                       <X size={16} className="text-slate-600" />
@@ -1831,14 +1892,14 @@ const BGILeads = ({ user }) => {
                       <h4 className="font-black text-slate-800 text-sm uppercase tracking-tight">Compose & Send Email</h4>
                       <p className="text-[10px] text-blue-600 font-bold uppercase tracking-wider">{remarksHistoryModal.candidateName}</p>
                     </div>
-                    <button 
-                      onClick={() => setActiveSubModal(null)} 
+                    <button
+                      onClick={() => setActiveSubModal(null)}
                       className="bg-slate-200 hover:bg-slate-300 p-1 rounded-full transition-colors"
                     >
                       <X size={16} className="text-slate-600" />
                     </button>
                   </div>
-                  
+
                   <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs font-semibold">
                     {loadingComposerData ? (
                       <div className="flex flex-col items-center justify-center py-20 space-y-3">
@@ -1931,11 +1992,10 @@ const BGILeads = ({ user }) => {
                                         key={email.id}
                                         type="button"
                                         onClick={() => toggleSystemRecipient(email.id)}
-                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${
-                                          (composerDraft.systemRecipientIds || []).includes(email.id)
+                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${(composerDraft.systemRecipientIds || []).includes(email.id)
                                             ? "bg-blue-50 border-blue-200 text-blue-800"
                                             : "bg-white border-slate-100 hover:border-slate-200"
-                                        }`}
+                                          }`}
                                       >
                                         <div className="flex items-center gap-2 text-left">
                                           <span className="text-[9px] font-black uppercase">{email.label || "System"}</span>
@@ -1962,11 +2022,10 @@ const BGILeads = ({ user }) => {
                                         key={email.id}
                                         type="button"
                                         onClick={() => toggleAgentRecipient(email.id)}
-                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${
-                                          (composerDraft.agentRecipientIds || []).includes(email.id)
+                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${(composerDraft.agentRecipientIds || []).includes(email.id)
                                             ? "bg-orange-50 border-orange-200 text-orange-800"
                                             : "bg-white border-slate-100 hover:border-slate-200"
-                                        }`}
+                                          }`}
                                       >
                                         <div className="flex items-center gap-2 text-left">
                                           <span className="text-[9px] font-black uppercase">Agent Contact</span>
@@ -1993,11 +2052,10 @@ const BGILeads = ({ user }) => {
                                         key={s.id}
                                         type="button"
                                         onClick={() => toggleRecipient(s.id)}
-                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${
-                                          composerDraft.recipientUserIds.includes(Number(s.id))
+                                        className={`flex items-center justify-between p-1.5 rounded-lg border transition-all ${composerDraft.recipientUserIds.includes(Number(s.id))
                                             ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                                             : "bg-white border-slate-100 hover:border-slate-200"
-                                        }`}
+                                          }`}
                                       >
                                         <div className="flex items-center gap-2 text-left">
                                           <span className="text-[9px] font-black uppercase">{s.name}</span>
@@ -2033,7 +2091,7 @@ const BGILeads = ({ user }) => {
                       </>
                     )}
                   </div>
-                  
+
                   <div className="p-4 bg-slate-50 border-t flex shrink-0 gap-2 justify-end animate-none">
                     <button
                       type="button"

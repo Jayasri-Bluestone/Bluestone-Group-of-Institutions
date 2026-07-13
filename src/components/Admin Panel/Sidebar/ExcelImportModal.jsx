@@ -21,6 +21,16 @@ const ExcelImportModal = ({ isOpen, onClose, user, domains, onSuccess }) => {
   }, [user, domains, isOpen]);
 
 
+  // Normalize phone: strip spaces/dashes/dots/brackets but keep leading +
+  const normalizePhone = (raw) => {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    // Keep leading + for international numbers, strip everything else that isn't a digit
+    const hasPlus = s.startsWith('+');
+    const digits = s.replace(/[^\d]/g, '');
+    return hasPlus ? '+' + digits : digits;
+  };
+
   const handleFileChange = (e) => {
     const selectedFile = e.target.files[0];
     if (!selectedFile) return;
@@ -38,18 +48,28 @@ const ExcelImportModal = ({ isOpen, onClose, user, domains, onSuccess }) => {
         const jsonData = XLSX.utils.sheet_to_json(ws);
 
         // Normalize fields
-        const normalized = jsonData.map(row => ({
-          student_name: row.Name || row.student_name || row["Candidate Name"] || "",
-          email: row.Email || row.email || "",
-          phone: row.Phone || row.phone || row["Phone Number"] || "",
-          category: row.Category || row.category || "",
-          interested_in: row.Interest || row.interested_in || row["Business Focus"] || "",
-          remarks: row.Remarks || row.remarks || "",
-          source: row.Source || row.source || "Bulk Import",
-          assigned_to: null,
-          assigned_to_name: "",
-          isValid: !!(row.Name || row.student_name || row["Candidate Name"]) && !!(row.Phone || row.phone || row["Phone Number"])
-        }));
+        const normalized = jsonData.map(row => {
+          const rawPhone = row.Phone || row.phone || row["Phone Number"] || '';
+          const normPhone = normalizePhone(rawPhone);
+          const name = row.Name || row.student_name || row["Candidate Name"] || '';
+          // Valid = has name + has a phone with at least 7 digits after normalization
+          const digits = normPhone.replace(/[^\d]/g, '');
+          const phoneValid = digits.length >= 7;
+          return {
+            student_name: name,
+            email: row.Email || row.email || '',
+            phone: normPhone || String(rawPhone).trim(), // store normalized; fallback to raw if blank after norm
+            phoneRaw: String(rawPhone).trim(),           // keep original for display
+            category: row.Category || row.category || '',
+            interested_in: row.Interest || row.interested_in || row["Business Focus"] || '',
+            remarks: row.Remarks || row.remarks || '',
+            source: row.Source || row.source || 'Bulk Import',
+            assigned_to: null,
+            assigned_to_name: '',
+            isValid: !!name && !!normPhone && phoneValid,
+            invalidReason: !name ? 'Missing name' : (!normPhone || !phoneValid) ? 'Invalid/missing phone' : null
+          };
+        });
 
         setData(normalized);
         setLoading(false);
@@ -250,11 +270,15 @@ const ExcelImportModal = ({ isOpen, onClose, user, domains, onSuccess }) => {
                               {row.isValid ? (
                                 <CheckCircle2 size={16} className="text-emerald-500" />
                               ) : (
-                                <AlertCircle size={16} className="text-red-500" title="Missing Name or Phone" />
+                                <AlertCircle size={16} className="text-red-500" title={row.invalidReason || "Missing Name or Phone"} />
                               )}
                             </td>
                             <td className="p-3 font-bold text-slate-700 whitespace-normal break-words">{row.student_name || <span className="text-red-400 italic font-normal">Missing</span>}</td>
-                            <td className="p-3 text-slate-600">{row.phone || <span className="text-red-400 italic">Missing</span>}</td>
+                            <td className="p-3 text-slate-600">
+                              {row.phone
+                                ? <span title={row.phoneRaw !== row.phone ? `Original: ${row.phoneRaw}` : undefined}>{row.phone}</span>
+                                : <span className="text-red-400 italic">Missing</span>}
+                            </td>
                             <td className="p-3 text-slate-600 whitespace-normal break-all">{row.email || "-"}</td>
                             <td className="p-3 text-slate-600">
                               <input

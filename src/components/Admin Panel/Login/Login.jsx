@@ -24,19 +24,13 @@ const LoginPage = ({ onLoginSuccess }) => {
 
   useEffect(() => { generateCaptcha(); }, []);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (userInput !== captchaText) {
-      toast.error("Invalid Security Code.");
-      return generateCaptcha();
-    }
-
-    setLoading(true);
+  const performLogin = async (browserLocation) => {
     try {
+      const payload = { ...formData, location: browserLocation };
       const response = await fetch(`${API_BASE_URL_PORTAL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(payload)
       });
       const data = await response.json();
       if (response.ok) {
@@ -48,6 +42,43 @@ const LoginPage = ({ onLoginSuccess }) => {
     } catch {
       toast.error("Backend is not responding.");
     } finally { setLoading(false); }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (userInput !== captchaText) {
+      toast.error("Invalid Security Code.");
+      return generateCaptcha();
+    }
+
+    setLoading(true);
+
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          try {
+            const { latitude, longitude } = position.coords;
+            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
+            const data = await res.json();
+            const city = data.address.city || data.address.town || data.address.village || data.address.county || "";
+            const state = data.address.state || "";
+            const country = data.address.country || "";
+            const browserLocation = [city, state, country].filter(Boolean).join(", ") || "Unknown Region";
+            performLogin(browserLocation);
+          } catch (err) {
+            console.error("Geocoding failed:", err);
+            performLogin("Coordinates Captured (Geocoding Failed)");
+          }
+        },
+        (error) => {
+          console.error("Geolocation error:", error);
+          performLogin("Location Access Denied");
+        },
+        { timeout: 10000, enableHighAccuracy: true }
+      );
+    } else {
+      performLogin("Geolocation Not Supported");
+    }
   };
 
   return (
@@ -72,7 +103,7 @@ const LoginPage = ({ onLoginSuccess }) => {
                   <div className="relative z-10 w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-4 backdrop-blur-sm border border-white/30 shadow-inner">
                     <RiAdminFill size={32} />
                   </div>
-          <h1 className="relative z-10 text-2xl font-black text-white tracking-tighter uppercase">BGOI</h1>
+          <h1 className="relative z-10 text-2xl font-black text-white tracking-tighter uppercase">BLUESTONE</h1>
         </div>
 
         <form onSubmit={handleSubmit} className="p-8 space-y-5">

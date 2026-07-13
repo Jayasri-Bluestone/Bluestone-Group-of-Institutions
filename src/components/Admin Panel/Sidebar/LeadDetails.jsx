@@ -1,25 +1,46 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
+import Cropper from 'react-easy-crop';
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
-import { RefreshCcw, ChevronUp, Plus, ChevronDown, MessageSquare, User, PenTool, CreditCard, ChevronRight, Mail, FileText, UploadCloud, CheckCircle2, XCircle, Clock, Eye, Trash2, Download, X, GraduationCap, Award, History, FolderOpen, Send } from "lucide-react";
+import { RefreshCcw, ChevronUp, Plus, ChevronDown, MessageSquare, User, PenTool, CreditCard, ChevronRight, Mail, FileText, UploadCloud, CheckCircle2, XCircle, Clock, Eye, Trash2, Download, X, GraduationCap, Award, History, FolderOpen, Send, Paperclip } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import LoadingScreen from "../Layout/LoadingScreen";
 import { formatToLocalDateTime, parseAsIST } from "../../../utils/timeUtils";
 import { API_BASE_URL_PORTAL } from "../../../apiConfig";
 import { confirmToast } from "../../../utils/toastConfirm";
 import Pagination from "../Layout/Pagination";
+import Editor from 'react-simple-wysiwyg';
+import { getDomainIdLabel } from '../../../utils/domainUtils';
+
+const COMMENT_SUBJECTS = [
+  "Application Related Comment",
+  "Appointment of Agent Required",
+  "CAS Documents Uploaded/CAS Required",
+  "Change of Agent Required",
+  "Conditional To Unconditional Offer Required",
+  "Course Change Required",
+  "Defer Required",
+  "Degree Copy Uploaded",
+  "Document Required",
+  "Financial Document Uploaded",
+  "Follow up needed",
+  "TT Copy Uploaded",
+  "Uploaded",
+  "Urgent Update Required",
+  "Others"
+];
 
 const DocPercentageCircle = ({ percentage }) => {
   const radius = 14;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (percentage / 100) * circumference;
-  
+
   let colorClass = "stroke-rose-500";
   let borderClass = "border-rose-100";
   let bgClass = "bg-rose-50";
   let textColor = "text-rose-700";
-  
+
   if (percentage === 100) {
     colorClass = "stroke-emerald-500";
     borderClass = "border-emerald-100";
@@ -91,32 +112,35 @@ const LeadDetails = ({ user }) => {
     payment_status: "Unpaid",
     total_fees: 0,
     paid_amount: 0,
+    payment_date: "",
     extra_financials: {
       overseas_milestones: {
-        registration_fee: { amount: 0, status: "Pending payment", paid: 0 },
-        after_offer: { amount: 0, status: "Pending payment", paid: 0 },
-        before_visa: { amount: 0, status: "Pending payment", paid: 0 },
+        registration_fee: { amount: 0, status: "Pending payment", paid: 0, date: "" },
+        after_offer: { amount: 0, status: "Pending payment", paid: 0, date: "" },
+        before_visa: { amount: 0, status: "Pending payment", paid: 0, date: "" },
       },
       university_fees: {
-        tution_fee: { allotted: 0, maintained: 0, status: "Pending payment", paid: 0 },
-        living_cost: { allotted: 0, maintained: 0, status: "Pending payment", paid: 0 },
-        accommodation: { allotted: 0, maintained: 0, status: "Pending payment", paid: 0 },
-      }
+        tution_fee: { allotted: 0, maintained: 0, status: "Pending payment", paid: 0, date: "" },
+        living_cost: { allotted: 0, maintained: 0, status: "Pending payment", paid: 0, date: "" },
+        accommodation: { allotted: 0, maintained: 0, status: "Pending payment", paid: 0, date: "" },
+      },
     }
   });
   const [remarkMessages, setRemarkMessages] = useState([]);
   const [domainStaff, setDomainStaff] = useState([]);
   const [showAddMessage, setShowAddMessage] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState(null);
+  const [showPaymentHistory, setShowPaymentHistory] = useState(false);
+  const [paymentHistoryData, setPaymentHistoryData] = useState([]);
   const [showAllMessages, setShowAllMessages] = useState(false);
   const [historyData, setHistoryData] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [managedEmails, setManagedEmails] = useState([]);
   const [agentEmails, setAgentEmails] = useState([]);
-  
+
   // Visibility States
   // Visibility States (Accordion Layout)
-  const [expandedSection, setExpandedSection] = useState('message'); // 'message', 'profile', 'remarks', 'payments' or null
+  const [activeTab, setActiveTab] = useState('profile');
   const [docStats, setDocStats] = useState({ total: 0, uploaded: 0, percentage: 0 });
 
 
@@ -125,6 +149,10 @@ const LeadDetails = ({ user }) => {
 
   const canEditPayments = isAdminTier || getTier(user) === "STAFF";
   const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [attachUploadProgress, setAttachUploadProgress] = useState(null); // null = idle, 0-100 = loading
+  const [sendUploadProgress, setSendUploadProgress] = useState(null); // Upload progress during send
+  const [showSubjectDropdown, setShowSubjectDropdown] = useState(false);
+  const [isCustomSubject, setIsCustomSubject] = useState(false);
   const [messageDraft, setMessageDraft] = useState({
     ref_id: "",
     subject: "",
@@ -134,7 +162,11 @@ const LeadDetails = ({ user }) => {
     recipientUserIds: [],
     systemRecipientIds: [],
     agentRecipientIds: [],
-    primarySystemEmailId: ""
+    primarySystemEmailId: "",
+    customToEmails: [],
+    customToEmailInput: "",
+    customCcEmails: [],
+    customCcEmailInput: ""
   });
 
   const fetchRemarkMessages = async () => {
@@ -147,7 +179,8 @@ const LeadDetails = ({ user }) => {
         return;
       }
       const json = await res.json();
-      setRemarkMessages(Array.isArray(json) ? json : []);
+      const sortedData = Array.isArray(json) ? json.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) : [];
+      setRemarkMessages(sortedData);
     } catch {
       setRemarkMessages([]);
     }
@@ -228,7 +261,7 @@ const LeadDetails = ({ user }) => {
 
       // If dropped but current status matches active categories, default to Refund pending
       if (isDropped && !refundStatuses.includes(initialPayStatus)) {
-          initialPayStatus = "Refund pending";
+        initialPayStatus = "Refund pending";
       }
 
       let extraFin = null;
@@ -277,16 +310,34 @@ const LeadDetails = ({ user }) => {
             allotted: Number(extraFin?.university_fees?.accommodation?.allotted ?? 0),
             maintained: Number(extraFin?.university_fees?.accommodation?.maintained ?? 0),
             status: extraFin?.university_fees?.accommodation?.status ?? "Pending payment",
-            paid: Number(extraFin?.university_fees?.accommodation?.paid ?? 0)
+            paid: Number(extraFin?.university_fees?.accommodation?.paid ?? 0),
+            date: extraFin?.university_fees?.accommodation?.date ?? ""
           },
         }
       };
 
+      // Ensure dynamic fees are preserved
+      if (extraFin?.overseas_milestones) {
+        Object.keys(extraFin.overseas_milestones).forEach(k => {
+          if (!["registration_fee", "after_offer", "before_visa"].includes(k)) {
+            finalExtra.overseas_milestones[k] = extraFin.overseas_milestones[k];
+          }
+        });
+      }
+      if (extraFin?.university_fees) {
+        Object.keys(extraFin.university_fees).forEach(k => {
+          if (!["tution_fee", "living_cost", "accommodation"].includes(k)) {
+            finalExtra.university_fees[k] = extraFin.university_fees[k];
+          }
+        });
+      }
+
       setPaymentDraft({
         payment_status: initialPayStatus,
-        total_fees: json.total_fees ?? 0,
-        paid_amount: json.paid_amount ?? 0,
-        extra_financials: finalExtra,
+        total_fees: json.total_fees || 0,
+        paid_amount: json.paid_amount || 0,
+        payment_date: extraFin?.payment_date || "",
+        extra_financials: finalExtra
       });
 
       // ✅ AUTO SET REF ID = CANDIDATE ID
@@ -337,18 +388,35 @@ const LeadDetails = ({ user }) => {
     }
   };
 
-  const handleMilestoneChange = (milestoneKey, fieldKey, value) => {
+  const viewPaymentHistory = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/payment-history`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setPaymentHistoryData(json.data || []);
+        setShowPaymentHistory(true);
+      } else {
+        toast.error("Failed to load payment history");
+      }
+    } catch {
+      toast.error("Error fetching payment history");
+    }
+  };
+
+  const handleMilestoneChange = (fieldKey, property, value) => {
     setPaymentDraft(prev => {
       const extra = { ...prev.extra_financials };
-      const milestone = { ...extra.overseas_milestones[milestoneKey] };
-      
-      if (fieldKey === 'amount' || fieldKey === 'paid') {
-        milestone[fieldKey] = Number(value) || 0;
+      const milestone = { ...extra.overseas_milestones[fieldKey] };
+
+      if (property === 'amount' || property === 'paid') {
+        milestone[property] = Number(value) || 0;
       } else {
-        milestone[fieldKey] = value;
+        milestone[property] = value;
       }
-      
-      extra.overseas_milestones[milestoneKey] = milestone;
+
+      extra.overseas_milestones[fieldKey] = milestone;
       return {
         ...prev,
         extra_financials: extra
@@ -360,18 +428,58 @@ const LeadDetails = ({ user }) => {
     setPaymentDraft(prev => {
       const extra = { ...prev.extra_financials };
       const fee = { ...extra.university_fees[feeKey] };
-      
+
       if (fieldKey === 'allotted' || fieldKey === 'maintained' || fieldKey === 'paid') {
         fee[fieldKey] = Number(value) || 0;
       } else {
         fee[fieldKey] = value;
       }
-      
+
       extra.university_fees[feeKey] = fee;
       return {
         ...prev,
         extra_financials: extra
       };
+    });
+  };
+
+  const handleAddDynamicMilestone = () => {
+    const key = `other_ms_${Date.now()}`;
+    setPaymentDraft(prev => {
+      const extra = { ...prev.extra_financials };
+      if (!extra.overseas_milestones) extra.overseas_milestones = {};
+      extra.overseas_milestones[key] = { label: "Custom Fee", amount: 0, status: "Pending payment", paid: 0, date: "" };
+      return { ...prev, extra_financials: extra };
+    });
+  };
+
+  const handleRemoveMilestone = (key) => {
+    setPaymentDraft(prev => {
+      const extra = { ...prev.extra_financials };
+      const milestones = { ...extra.overseas_milestones };
+      delete milestones[key];
+      extra.overseas_milestones = milestones;
+      return { ...prev, extra_financials: extra };
+    });
+  };
+
+  const handleAddDynamicUniversityFee = () => {
+    const key = `other_uni_${Date.now()}`;
+    setPaymentDraft(prev => {
+      const extra = { ...prev.extra_financials };
+      if (!extra.university_fees) extra.university_fees = {};
+      extra.university_fees[key] = { label: "Custom Fee", allotted: 0, maintained: 0, status: "Pending payment", paid: 0, date: "" };
+      return { ...prev, extra_financials: extra };
+    });
+  };
+
+  const handleRemoveUniversityFee = (key) => {
+    setPaymentDraft(prev => {
+      const extra = { ...prev.extra_financials };
+      const fees = { ...extra.university_fees };
+      delete fees[key];
+      extra.university_fees = fees;
+      return { ...prev, extra_financials: extra };
     });
   };
 
@@ -392,10 +500,10 @@ const LeadDetails = ({ user }) => {
         throw new Error(err.msg || err.error || "Save failed");
       }
       toast.success("Payment details updated", { id: tid, duration: 3000 });
-      
+
       const refundStatuses = ['Partial refund', 'Fully refund', 'No refund', 'Refund pending'];
-      const nextStatus = (paymentDraft.payment_status !== 'Pending payment' && !refundStatuses.includes(paymentDraft.payment_status)) 
-        ? 'Enrolled' 
+      const nextStatus = (paymentDraft.payment_status !== 'Pending payment' && !refundStatuses.includes(paymentDraft.payment_status))
+        ? 'Enrolled'
         : lead.status;
 
       setLead((prev) => (prev ? { ...prev, ...paymentDraft, status: nextStatus } : prev));
@@ -519,22 +627,53 @@ const LeadDetails = ({ user }) => {
         attachment_base64: messageDraft.attachment,
         attachment_name: messageDraft.attachmentName,
         attachment_type: messageDraft.attachmentType,
+        customToEmails: messageDraft.customToEmails,
         send_mail: sendMail
       };
 
-      const res = await fetch(endpoint, {
-        method: isEditing ? "PUT" : "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-        body: JSON.stringify(payload),
+      const res = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(isEditing ? "PUT" : "POST", endpoint, true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.setRequestHeader("Authorization", `Bearer ${localStorage.getItem("token")}`);
+
+        if (messageDraft.attachment) {
+          setSendUploadProgress(0);
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) {
+              const percentComplete = Math.round((event.loaded / event.total) * 100);
+              setSendUploadProgress(Math.min(percentComplete, 99));
+            }
+          };
+        }
+
+        xhr.onload = () => {
+          setSendUploadProgress(100);
+          setTimeout(() => {
+            setSendUploadProgress(null);
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve({ ok: true });
+            } else {
+              try {
+                const errData = JSON.parse(xhr.responseText);
+                resolve({ ok: false, data: errData });
+              } catch (e) {
+                resolve({ ok: false, data: {} });
+              }
+            }
+          }, 500);
+        };
+
+        xhr.onerror = () => {
+          setSendUploadProgress(null);
+          resolve({ ok: false, data: { msg: "Network Error" } });
+        };
+
+        xhr.send(JSON.stringify(payload));
       });
 
-      const json = await res.json().catch(() => ({}));
-
       if (!res.ok) {
-        toast.error(json.msg || json.error || "Save/Send failed", { id: tid, duration: 4000 });
+        toast.error(res.data?.msg || res.data?.error || "Save/Send failed", { id: tid, duration: 4000 });
         return;
       }
 
@@ -552,7 +691,11 @@ const LeadDetails = ({ user }) => {
         includeCandidateBCC: true,
         attachment: null,
         attachmentName: "",
-        attachmentType: ""
+        attachmentType: "",
+        customToEmails: [],
+        customToEmailInput: "",
+        customCcEmails: [],
+        customCcEmailInput: ""
       });
 
       setShowAddMessage(false);
@@ -596,7 +739,11 @@ const LeadDetails = ({ user }) => {
       primarySystemEmailId: "",
       attachment: message.attachment_base64 || null,
       attachmentName: message.attachment_name || "",
-      attachmentType: message.attachment_type || ""
+      attachmentType: message.attachment_type || "",
+      customToEmails: [],
+      customToEmailInput: "",
+      customCcEmails: [],
+      customCcEmailInput: ""
     });
     setEditingMessageId(message.id);
     setShowAddMessage(true);
@@ -665,35 +812,6 @@ const LeadDetails = ({ user }) => {
     ? remarkMessages
     : remarkMessages.slice(0, 3);
 
-  const SectionHeader = ({ title, id, currentExpanded, setExpanded, icon: Icon, color = "text-slate-400", rightElement }) => {
-    const isExpanded = currentExpanded === id;
-    return (
-        <button 
-            className={`w-full flex items-center justify-between p-5 text-left transition-all duration-300 border-none outline-none group
-              ${isExpanded ? "bg-slate-50/80" : "bg-white hover:bg-slate-50/50"}
-            `}
-            onClick={() => setExpanded(isExpanded ? null : id)}
-        >
-            <div className="flex items-center gap-4">
-                <div className={`p-2.5 rounded-xl transition-all duration-300 ${isExpanded ? `bg-white shadow-sm ${color}` : "bg-slate-50 text-slate-400 group-hover:bg-white group-hover:shadow-sm"}`}>
-                    <Icon size={20} strokeWidth={isExpanded ? 2.5 : 2} />
-                </div>
-                <div>
-                    <h3 className={`text-base transition-all duration-300 ${isExpanded ? "font-bold text-slate-900" : "font-semibold text-slate-600 tracking-tight"}`}>
-                        {title}
-                    </h3>
-                </div>
-            </div>
-            <div className="flex items-center gap-4">
-                {rightElement}
-                <div className={`transition-all duration-500 rounded-full p-1 ${isExpanded ? "bg-slate-200/50 text-slate-900 rotate-180" : "bg-transparent text-slate-300 group-hover:text-slate-400"}`}>
-                    <ChevronDown size={20} />
-                </div>
-            </div>
-        </button>
-    );
-  };
-
   return (
     <div className="space-y-4 pb-20">
       {/* 1. Header (Static) */}
@@ -708,37 +826,57 @@ const LeadDetails = ({ user }) => {
             <span className="text-sm font-semibold text-slate-600">{lead.student_name}</span>
           </div>
         </div>
-        <button
-          onClick={() => {
-            if (window.history.length > 1) {
-              navigate(-1);
-            } else {
-              navigate(`/portal/domain/${slug}`);
-            }
-          }}
-          className="px-5 py-2.5 text-xs font-bold rounded-xl bg-white text-slate-700 hover:bg-slate-50 transition-all border border-slate-200 shadow-sm flex items-center gap-2"
-        >
-          <ChevronRight size={14} className="rotate-180" />
-          Back To Domain
-        </button>
+        <div className="flex items-center gap-3">
+
+          <button
+            onClick={() => {
+              if (window.history.length > 1) {
+                navigate(-1);
+              } else {
+                navigate(`/portal/domain/${slug}`);
+              }
+            }}
+            className="px-5 py-2.5 text-xs font-bold rounded-xl bg-white text-slate-700 hover:bg-slate-50 transition-all border border-slate-200 shadow-sm flex items-center gap-2"
+          >
+            <ChevronRight size={14} className="rotate-180" />
+            Back To Domain
+          </button>
+        </div>
       </div>
 
-      {/* 2. Unified Accordion List (FAQ Style) */}
-      <div className="bg-white rounded-2xl border border-slate-200 uppercase overflow-hidden shadow-sm divide-y divide-slate-100">
-        
+
+      {/* 2. Tabs Navigation */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-wrap border-b-2 border-b-slate-100 mb-6">
+        {[
+          { id: 'profile', label: 'Candidate Profile', icon: User },
+          { id: 'documents', label: 'Documents', icon: FolderOpen },
+          { id: 'message', label: 'Comments', icon: MessageSquare },
+          { id: 'payments', label: 'Enrollment & Financial Details', icon: CreditCard }
+        ].map(tab => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-2 px-6 py-4 text-xs font-bold uppercase tracking-widest transition-all ${isActive ? 'text-blue-600 bg-blue-50/50 border-b-2 border-blue-600' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'}`}
+            >
+              <Icon size={16} strokeWidth={isActive ? 2.5 : 2} />
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* 3. Tab Content Area */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[500px]">
+
+
         {/* Section: Message Log */}
-        <div className="overflow-hidden uppercase">
-          <SectionHeader 
-              title="Update Remarks & Send Mail" 
-              id="message"
-              currentExpanded={expandedSection}
-              setExpanded={setExpandedSection}
-              icon={MessageSquare}
-              color="text-blue-600"
-          />
+        <div className="overflow-hidden">
           <AnimatePresence>
-            {expandedSection === 'message' && (
-              <motion.div 
+            {activeTab === 'message' && (
+              <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
@@ -748,411 +886,390 @@ const LeadDetails = ({ user }) => {
                 <div className="p-6 pt-0 space-y-6">
                   <div className="flex items-center justify-between border-t border-slate-50 pt-5">
                     <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest">Communication History</p>
-                    <button
-                      onClick={() => {
-                        fetchRemarkMessages();
-                        fetchDomainStaff();
-                      }}
-                      className="p-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors"
-                      title="Refresh Table"
-                    >
-                      <RefreshCcw size={14} />
-                    </button>
-                  </div>
-
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50">
-                  <tr className="text-[10px] uppercase text-slate-500 font-black">
-                    <th className="p-3">Ref ID</th>
-                    <th className="p-3">Subject</th>
-                    <th className="p-3">Description</th>
-                    <th className="p-3">Attachment</th>
-                    <th className="p-3">Created</th>
-                    <th className="p-3">Mail</th>
-                    <th className="p-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {remarkMessages.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-400 font-bold uppercase tracking-widest">No messages logged yet</td>
-                    </tr>
-                  ) : (
-                    visibleMessages.map((m) => (
-                      <tr key={m.id} className="border-t border-slate-100 align-top hover:bg-slate-50/50 transition-colors">
-                        <td className="p-3 font-bold text-slate-700">{lead.lead_code || m.ref_id || lead.id}</td>
-                        <td className="p-3 font-semibold text-slate-700 whitespace-normal break-words">{m.subject}</td>
-                        <td className="p-3 text-slate-600 whitespace-pre-wrap leading-relaxed">{m.description}</td>
-                        <td className="p-3">
-                          {m.attachment_base64 ? (
-                            m.attachment_type?.startsWith("image") ? (
-                              <img
-                                src={m.attachment_base64}
-                                alt={m.attachment_name}
-                                className="w-16 h-16 object-cover rounded-lg border border-slate-200 cursor-pointer hover:scale-105 transition-transform"
-                                onClick={() => window.open(m.attachment_base64, "_blank")}
-                              />
-                            ) : m.attachment_type === "application/pdf" ? (
-                              <a href={m.attachment_base64} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-red-600 font-black text-[10px] bg-red-50 px-2 py-1 rounded">
-                                📄 VIEW PDF
-                              </a>
-                            ) : (
-                              <a href={m.attachment_base64} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline text-[10px] font-black">
-                                DOWNLOAD
-                              </a>
-                            )
-                          ) : <span className="text-slate-300 font-bold">-</span>}
-                        </td>
-                        <td className="p-3 text-slate-500 font-medium">
-                          {formatToLocalDateTime(m.created_at)}
-                        </td>
-                        <td className="p-3">
-                          <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase tracking-tighter ${m.sent_status === "SENT" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
-                            {m.sent_status}
-                          </span>
-                        </td>
-                        <td className="p-3 text-right space-x-1 whitespace-nowrap">
-                          <button
-                            onClick={() => startEditMessage(m)}
-                            className="px-2 py-1 text-[9px] font-black rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors uppercase"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => deleteMessage(m.id)}
-                            className="px-2 py-1 text-[9px] font-black rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 transition-colors uppercase"
-                          >
-                            Del
-                          </button>
-                          <button
-                            onClick={() => openHistory(m.id)}
-                            className="px-2 py-1 text-[9px] font-black rounded-lg bg-blue-100 text-blue-700 hover:bg-blue-200 transition-colors uppercase"
-                          >
-                            History
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {remarkMessages.length > 3 && (
-              <div className="flex justify-center border-t border-slate-100 pt-3">
-                <button
-                  onClick={() => setShowAllMessages(!showAllMessages)}
-                  className="px-6 py-1.5 text-[10px] font-black rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all uppercase tracking-widest"
-                >
-                  {showAllMessages ? "Show Less" : `View All Activity (${remarkMessages.length})`}
-                </button>
-              </div>
-            )}
-
-            {!!lead.remarks?.trim() && (
-              <button
-                onClick={() => setShowAddMessage((prev) => !prev)}
-                className={`w-full py-2.5 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest
-                  ${showAddMessage ? "bg-slate-800 text-white shadow-inner" : "bg-emerald-600 text-white shadow-lg shadow-emerald-100 hover:bg-emerald-700"}
-                `}
-              >
-                {showAddMessage ? "× Close Message Composer" : "+ Compose & Send Message"}
-              </button>
-            )}
-
-            {showAddMessage && (
-              <div className="space-y-4 border border-slate-200 rounded-xl p-5 bg-slate-50 animate-in zoom-in-95 duration-300">
-                <p className="text-[10px] font-black uppercase text-slate-500 tracking-widest">
-                  {editingMessageId ? "Edit Message Console" : "New Message Console"}
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-[9px] font-black text-slate-400 uppercase ml-1">Ref ID</label>
-                    <input value={messageDraft.ref_id} disabled className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-slate-100 text-slate-500 font-bold" />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[9px] font-black text-slate-400 uppercase ml-1">Subject</label>
-                    <input
-                      value={messageDraft.subject}
-                      onChange={(e) => setMessageDraft((prev) => ({ ...prev, subject: e.target.value }))}
-                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:ring-2 ring-blue-500/20 outline-none transition-all"
-                      placeholder="Enter subject..."
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[9px] font-black text-slate-400 ml-1">Recipient (Primary)</label>
-                    <input 
-                      value={
-                        messageDraft.primarySystemEmailId 
-                          ? (managedEmails.find(m => String(m.id) === String(messageDraft.primarySystemEmailId))?.email || 
-                             agentEmails.find(a => String(a.id) === String(messageDraft.primarySystemEmailId))?.email || 
-                             "Custom Recipient")
-                          : (isAgent ? (agentEmails[0]?.email || "Company Recipient") : "bluestoneocs@gmail.com")
-                      } 
-                      disabled 
-                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-slate-100 text-slate-500 font-bold" 
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
-                    <button
-                        type="button"
-                        onClick={() => setMessageDraft(prev => ({ ...prev, includeCandidateBCC: !prev.includeCandidateBCC }))}
-                        className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors ${messageDraft.includeCandidateBCC ? "bg-blue-500" : "bg-slate-200"}`}
-                    >
-                        <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${messageDraft.includeCandidateBCC ? "translate-x-5" : "translate-x-1"}`} />
-                    </button>
-                    <div className="flex flex-col">
-                        <span className="text-[10px] font-black uppercase text-slate-700">BCC Candidate</span>
-                        <span className="text-[9px] font-medium text-slate-400 lowercase">{lead.email || "No email available"}</span>
-                    </div>
-                </div>
-                
-                <div className="space-y-1">
-                    <label className="text-[9px] font-black text-slate-400 uppercase ml-1">Description</label>
-                    <textarea
-                        value={messageDraft.description}
-                        onChange={(e) => setMessageDraft((prev) => ({ ...prev, description: e.target.value }))}
-                        className="w-full min-h-[120px] border border-slate-200 rounded-xl p-3 text-xs focus:ring-2 ring-blue-500/20 outline-none transition-all"
-                        placeholder="Write your message detail here..."
-                    />
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-slate-200">
-                    <p className="text-[9px] font-black uppercase text-slate-400 mb-2 ml-1">File Attachment</p>
-                    <input
-                        type="file"
-                        accept="image/*,.pdf"
-                        onChange={(e) => {
-                        const file = e.target.files[0];
-                        if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                            setMessageDraft((prev) => ({
-                            ...prev,
-                            attachment: reader.result,
-                            attachmentName: file.name,
-                            attachmentType: file.type
-                            }));
-                        };
-                        reader.readAsDataURL(file);
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => setShowAddMessage(true)}
+                        className="px-4 py-2 text-xs font-bold rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-all shadow-sm flex items-center gap-2"
+                      >
+                        <Mail size={14} />
+                        Compose Mail
+                      </button>
+                      <button
+                        onClick={() => {
+                          fetchRemarkMessages();
+                          fetchDomainStaff();
                         }}
-                        className="text-[10px] w-full"
-                    />
-                    {messageDraft.attachment && (
-                        <p className="text-[9px] text-red-600 mt-2 font-black uppercase tracking-widest bg-emerald-50 px-2 py-1 rounded inline-block">
-                        ✓ ATTACHED: {messageDraft.attachmentName}
-                        </p>
-                    )}
-                </div>
-                             {!isAgent && (
-                  <div className="border border-slate-200 rounded-xl bg-white overflow-hidden shadow-sm">
-                    <p className="bg-rose-50 p-2 text-[9px] font-black text-rose-600 uppercase tracking-widest border-b border-rose-100 flex items-center gap-2">
-                        <Mail size={10} /> Recipient List (Auto-includes bluestoneocs)
-                    </p>
-                    <div className="p-3 space-y-4">
-                        {/* Default Hardcoded Recipient */}
-                        <div className="flex items-center justify-between bg-slate-50 p-2 rounded-lg border border-slate-100">
-                            <div className="flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold text-[10px]">B</div>
-                                <div className="flex flex-col">
-                                    <span className="text-[9px] font-black text-slate-700 uppercase">Bluestone OCS (Default)</span>
-                                    <span className="text-[8px] font-medium text-slate-400">bluestoneocs@gmail.com</span>
-                                </div>
-                            </div>
-                            <CheckCircle2 size={14} className="text-emerald-500" />
-                        </div>
-
-                        {/* Managed System Emails */}
-                        {managedEmails.length > 0 && (
-                            <div className="space-y-2">
-                                <p className="text-[8px] font-black text-slate-400 uppercase tracking-tighter ml-1">System Recipients</p>
-                                <div className="grid grid-cols-1 gap-2">
-                                    {managedEmails.map(email => (
-                                        <button
-                                            key={email.id}
-                                            type="button"
-                                            onClick={() => toggleSystemRecipient(email.id)}
-                                            className={`flex items-center justify-between p-2 rounded-lg border transition-all ${
-                                                (messageDraft.systemRecipientIds || []).includes(email.id)
-                                                    ? "bg-blue-50 border-blue-200"
-                                                    : "bg-white border-slate-100 hover:border-slate-200"
-                                            }`}
-                                        >
-                                            <div className="flex items-center gap-2 text-left">
-                                                <div className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[10px] ${
-                                                    (messageDraft.systemRecipientIds || []).includes(email.id) ? "bg-blue-100 text-blue-600" : "bg-slate-100 text-slate-400"
-                                                }`}>
-                                                    {email.email_address?.charAt(0).toUpperCase()}
-                                                </div>
-                                                <div className="flex flex-col">
-                                                    <span className="text-[9px] font-black text-slate-700 uppercase">{email.label || "System"}</span>
-                                                    <span className="text-[8px] font-medium text-slate-400">{email.email_address}</span>
-                                                </div>
-                                            </div>
-                                            {(messageDraft.systemRecipientIds || []).includes(email.id) ? (
-                                                <CheckCircle2 size={14} className="text-blue-500" />
-                                            ) : (
-                                                <div className="w-3.5 h-3.5 rounded-full border border-slate-300" />
-                                            )}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Agent Specific Emails */}
-                        {agentEmails.length > 0 && (
-                            <div className="space-y-2">
-                                <p className="text-[8px] font-black text-orange-400 uppercase tracking-tighter ml-1">Company Recipients</p>
-                                <div className="grid grid-cols-1 gap-2">
-                                    {agentEmails.map(email => (
-                                        <button
-                                            key={email.id}
-                                            type="button"
-                                            onClick={() => {
-                                                toggleAgentRecipient(email.id);
-                                            }}
-                                            className={`flex items-center justify-between p-2 rounded-lg border transition-all ${
-                                                (messageDraft.agentRecipientIds || []).includes(email.id)
-                                                    ? "bg-orange-50 border-orange-200"
-                                                    : "bg-white border-slate-100 hover:border-slate-200"
-                                            }`}
-                                        >
-                                            <div className="flex items-center gap-2 text-left">
-                                                <div className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[10px] ${
-                                                    (messageDraft.agentRecipientIds || []).includes(email.id) ? "bg-orange-100 text-orange-600" : "bg-slate-100 text-slate-400"
-                                                }`}>
-                                                    {email.email?.charAt(0).toUpperCase()}
-                                                </div>
-                                                <div className="flex flex-col">
-                                                    <span className="text-[9px] font-black text-slate-700 uppercase">Agent Contact</span>
-                                                    <span className="text-[8px] font-medium text-slate-400">{email.email}</span>
-                                                </div>
-                                            </div>
-                                            {(messageDraft.agentRecipientIds || []).includes(email.id) ? (
-                                                <CheckCircle2 size={14} className="text-orange-500" />
-                                            ) : (
-                                                <div className="w-3.5 h-3.5 rounded-full border border-slate-300" />
-                                            )}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                        <select
-                            className="w-full p-2.5 border border-slate-200 rounded-lg text-[11px] font-bold text-slate-700 bg-slate-50 focus:ring-4 ring-rose-500/5 outline-none transition-all cursor-pointer"
-                            value={messageDraft.primarySystemEmailId}
-                            onChange={(e) => setMessageDraft(prev => ({ ...prev, primarySystemEmailId: e.target.value }))}
-                        >
-                            <option value="">{isAgent ? "Default Company Recipient" : "Default (bluestoneocs@gmail.com)"}</option>
-                            {managedEmails.map(m => (
-                                <option key={`sys-${m.id}`} value={m.id}>{m.label} ({m.email})</option>
-                            ))}
-                        </select>
-                        <p className="text-[9px] text-slate-400 mt-2 ml-1 font-medium italic">* Selected ID will be set as the main 'To' recipient</p>
+                        className="p-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors"
+                        title="Refresh Table"
+                      >
+                        <RefreshCcw size={14} />
+                      </button>
                     </div>
                   </div>
-                )}
 
-                {!isAgent && managedEmails.length > 0 && (
-                    <div className="border border-slate-200 rounded-xl bg-white overflow-hidden shadow-sm">
-                        <p className="bg-slate-50 p-2 text-[9px] font-black text-slate-500 uppercase tracking-widest border-b border-slate-200 flex items-center gap-2">
-                            <Plus size={10} /> Add Additional System CCs
-                        </p>
-                        <div className="p-2 flex flex-wrap gap-2">
-                            {managedEmails
-                                .filter(m => String(m.id) !== String(messageDraft.primarySystemEmailId))
-                                .map(m => (
-                                <button
-                                    key={m.id}
-                                    type="button"
-                                    onClick={() => toggleSystemRecipient(m.id)}
-                                    className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase transition-all flex items-center gap-2 border ${
-                                        (messageDraft.systemRecipientIds || []).includes(m.id)
-                                        ? "bg-slate-800 border-slate-800 text-white shadow-md shadow-slate-200"
-                                        : "bg-white border-slate-200 text-slate-400 hover:border-slate-300 hover:text-slate-600"
-                                    }`}
-                                >
-                                    {m.label} {(messageDraft.systemRecipientIds || []).includes(m.id) && "✓"}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                <div className="border border-slate-200 rounded-xl bg-white overflow-hidden shadow-sm">
-                    <p className="bg-slate-50 p-2 text-[9px] font-black text-slate-500 uppercase tracking-widest border-b border-slate-200">Recipient Selection (Staff/Admins CC)</p>
-                    <table className="w-full text-[10px]">
-                        <tbody>
-                        {domainStaff.length === 0 ? (
-                            <tr><td className="p-4 text-center text-slate-400 uppercase font-bold">No domain staff linked</td></tr>
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50">
+                        <tr className="text-[10px] uppercase text-slate-500 font-black">
+                          <th className="p-3">Ref ID</th>
+                          <th className="p-3">Subject</th>
+                          <th className="p-3">Description</th>
+                          <th className="p-3">Attachment</th>
+                          <th className="p-3">Created</th>
+                          <th className="p-3">Mail</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {remarkMessages.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="p-8 text-center text-slate-400 font-bold uppercase tracking-widest">No messages logged yet</td>
+                          </tr>
                         ) : (
-                            domainStaff.map((s) => (
-                            <tr key={s.id} className="border-t border-slate-50 hover:bg-slate-50/50 transition-colors">
-                                <td className="p-2 text-center w-12">
-                                <button
-                                    type="button"
-                                    onClick={() => toggleRecipient(s.id)}
-                                    className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors ${messageDraft.recipientUserIds.includes(Number(s.id)) ? "bg-emerald-500" : "bg-slate-200"}`}
-                                >
-                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${messageDraft.recipientUserIds.includes(Number(s.id)) ? "translate-x-5" : "translate-x-1"}`} />
-                                </button>
-                                </td>
-                                <td className="p-2 font-bold text-slate-700">{s.name}</td>
-                                <td className="p-2 text-slate-500">{s.role}</td>
-                                <td className="p-2 text-slate-400 italic font-medium lowercase">{s.email || "-"}</td>
-                                <td className="p-2 text-slate-500">{s.domain || "-"}</td>
+                          visibleMessages.map((m) => (
+                            <tr key={m.id} className="border-t border-slate-100 align-top hover:bg-slate-50/50 transition-colors">
+                              <td className="p-3 font-bold text-slate-700">{lead.lead_code || m.ref_id || lead.id}</td>
+                              <td className="p-3 font-semibold text-slate-700 whitespace-normal break-words">{m.subject}</td>
+                              <td className="p-3 text-slate-600 whitespace-pre-wrap leading-relaxed">
+                                {/<\/?[a-z][\s\S]*>/i.test(m.description) ? (
+                                  <div dangerouslySetInnerHTML={{ __html: m.description }} className="[&_*]:!text-slate-700 [&_*]:!bg-transparent [&_a]:!text-blue-600 [&_a]:!underline" />
+                                ) : (
+                                  m.description
+                                )}
+                              </td>
+                              <td className="p-3">
+                                {m.attachment_base64 ? (
+                                  m.attachment_type?.startsWith("image") ? (
+                                    <img
+                                      src={m.attachment_base64}
+                                      alt={m.attachment_name}
+                                      className="w-16 h-16 object-cover rounded-lg border border-slate-200 cursor-pointer hover:scale-105 transition-transform"
+                                      onClick={() => window.open(m.attachment_base64, "_blank")}
+                                    />
+                                  ) : m.attachment_type === "application/pdf" ? (
+                                    <a href={m.attachment_base64} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-red-600 font-black text-[10px] bg-red-50 px-2 py-1 rounded">
+                                      📄 VIEW PDF
+                                    </a>
+                                  ) : (
+                                    <a href={m.attachment_base64} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline text-[10px] font-black">
+                                      DOWNLOAD
+                                    </a>
+                                  )
+                                ) : <span className="text-slate-300 font-bold">-</span>}
+                              </td>
+                              <td className="p-3 text-slate-500 font-medium">
+                                {formatToLocalDateTime(m.created_at)}
+                              </td>
+                              <td className="p-3">
+                                <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase tracking-tighter ${m.sent_status === "SENT" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
+                                  {m.sent_status}
+                                </span>
+                              </td>
                             </tr>
-                            ))
+                          ))
                         )}
-                        </tbody>
+                      </tbody>
                     </table>
-                </div>
+                  </div>
 
-                <div className="flex gap-2 pt-2">
-                  <button
-                    onClick={() => saveAndSendMessage(true)}
-                    disabled={isSendingMessage}
-                    className={`flex-1 py-3 text-[10px] font-black rounded-xl text-white transition-all shadow-lg
-                      ${isSendingMessage ? "bg-slate-400" : "bg-blue-600 hover:bg-blue-700 shadow-blue-100 hover:-translate-y-0.5"}
-                    `}
-                  >
-                    {isSendingMessage ? "PROCESSING..." : editingMessageId ? "UPDATE & RE-SEND MAIL" : "SAVE & SEND MAIL"}
-                  </button>
-                  {editingMessageId && (
-                    <button
-                      onClick={() => saveAndSendMessage(false)}
-                      disabled={isSendingMessage}
-                      className="flex-1 py-3 text-[10px] font-black rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 shadow-lg shadow-emerald-50 hover:-translate-y-0.5 transition-all"
-                    >
-                      SAVE CHANGES (LOCAL)
-                    </button>
+                  {remarkMessages.length > 3 && (
+                    <div className="flex justify-center border-t border-slate-100 pt-3">
+                      <button
+                        onClick={() => setShowAllMessages(!showAllMessages)}
+                        className="px-6 py-1.5 text-[10px] font-black rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all uppercase tracking-widest"
+                      >
+                        {showAllMessages ? "Show Less" : `View All Activity (${remarkMessages.length})`}
+                      </button>
+                    </div>
+                  )}
+
+                                   {showAddMessage && createPortal(
+                    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]">
+                      <div className="bg-white rounded-lg shadow-2xl overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200 flex flex-col w-[800px] max-w-full max-h-[95vh] relative">
+                        
+                        {/* Header (Orange style from image) */}
+                        <div className="bg-[#ffedd5] p-3.5 border-b border-orange-200 flex justify-between items-center shrink-0">
+                          <h4 className="font-bold text-slate-800 text-lg">
+                            {editingMessageId ? "Edit Comment" : "Add Comment"}
+                          </h4>
+                          <button
+                            onClick={() => setShowAddMessage(false)}
+                            className="text-slate-500 hover:text-rose-500 hover:bg-white/50 p-1 rounded transition-colors"
+                          >
+                            <X size={20} />
+                          </button>
+                        </div>
+
+                        {/* Form Fields */}
+                        <div className="p-6 overflow-y-auto flex-1 flex flex-col gap-4 font-semibold relative bg-slate-50">
+                          {/* Domain ID Row */}
+                          <div className="flex items-center gap-4 bg-white p-2 rounded-lg border border-slate-200 shadow-sm">
+                            <div className="bg-[#eef2ff] text-blue-600 font-bold px-4 py-1.5 rounded-md text-sm min-w-[120px] text-center border border-blue-100">{getDomainIdLabel(slug)}</div>
+                            <div className="text-sm font-bold text-slate-700">{messageDraft.ref_id || `${getDomainIdLabel(slug).replace(' ID','')}-${String(lead?.id || '').padStart(4,'0')}`}</div>
+                          </div>
+
+                          {/* To Row */}
+                          <div className="flex items-center gap-2 bg-white px-2.5 py-2 rounded-lg border border-slate-200 shadow-sm min-h-[42px]">
+                            <div className="bg-[#eef2ff] text-blue-600 font-bold px-3 py-1 rounded text-xs border border-blue-100 min-w-[50px] text-center shrink-0">To</div>
+                            <div className="flex flex-wrap gap-1.5 items-center flex-1">
+                              {['bluestoneocs.com', 'info@bluestoneocs.com', 'bluestonecoimbatore@gmail.com'].map(email => (
+                                <span key={email} className="bg-slate-100 text-slate-600 text-[10px] font-bold px-2 py-1 rounded border border-slate-200 shrink-0">
+                                  {email}
+                                </span>
+                              ))}
+                              {(messageDraft.customToEmails || []).map((email, idx) => (
+                                <span key={idx} className="bg-blue-50 text-blue-700 text-[10px] font-bold px-2 py-1 rounded border border-blue-200 flex items-center gap-1 shrink-0">
+                                  {email}
+                                  <button type="button" onClick={() => setMessageDraft(prev => ({ ...prev, customToEmails: prev.customToEmails.filter(e => e !== email) }))} className="text-blue-400 hover:text-blue-600"><X size={10} strokeWidth={3} /></button>
+                                </span>
+                              ))}
+                              <input
+                                type="email"
+                                value={messageDraft.customToEmailInput}
+                                onChange={(e) => setMessageDraft(prev => ({ ...prev, customToEmailInput: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ',') {
+                                    e.preventDefault();
+                                    const val = messageDraft.customToEmailInput.trim().replace(',', '');
+                                    if (val && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) && !(messageDraft.customToEmails || []).includes(val)) {
+                                      setMessageDraft(prev => ({ ...prev, customToEmails: [...(prev.customToEmails || []), val], customToEmailInput: "" }));
+                                    } else if (!val) setMessageDraft(prev => ({ ...prev, customToEmailInput: "" }));
+                                  }
+                                }}
+                                className="flex-1 min-w-[140px] text-[11px] font-bold text-slate-800 bg-transparent outline-none placeholder:text-slate-400"
+                                placeholder="Add more (press Enter)..."
+                              />
+                            </div>
+                          </div>
+                            
+                          {/* CC / BCC Row */}
+                          {!isAgent && (
+                            <div className="flex items-center gap-2 bg-white px-2.5 py-2 rounded-lg border border-slate-200 shadow-sm mt-2 min-h-[42px]">
+                              <div className="bg-[#f8fafc] text-slate-500 font-bold px-3 py-1 rounded text-xs border border-slate-200 min-w-[50px] text-center shrink-0">CC</div>
+                              <div className="flex flex-wrap gap-1.5 items-center flex-1">
+                                {(messageDraft.customCcEmails || []).map((email, idx) => (
+                                  <span key={idx} className="bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-1 rounded border border-slate-200 flex items-center gap-1 shrink-0">
+                                    {email}
+                                    <button type="button" onClick={() => setMessageDraft(prev => ({ ...prev, customCcEmails: prev.customCcEmails.filter(e => e !== email) }))} className="text-slate-400 hover:text-rose-500"><X size={10} strokeWidth={3} /></button>
+                                  </span>
+                                ))}
+                                <input
+                                  type="email"
+                                  value={messageDraft.customCcEmailInput}
+                                  onChange={(e) => setMessageDraft(prev => ({ ...prev, customCcEmailInput: e.target.value }))}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ',') {
+                                      e.preventDefault();
+                                      const val = messageDraft.customCcEmailInput.trim().replace(',', '');
+                                      if (val && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) && !(messageDraft.customCcEmails || []).includes(val)) {
+                                        setMessageDraft(prev => ({ ...prev, customCcEmails: [...(messageDraft.customCcEmails || []), val], customCcEmailInput: "" }));
+                                      } else if (!val) setMessageDraft(prev => ({ ...prev, customCcEmailInput: "" }));
+                                    }
+                                  }}
+                                  className="flex-1 min-w-[140px] text-[11px] font-bold text-slate-800 bg-transparent outline-none placeholder:text-slate-400"
+                                  placeholder="Type CC email & press Enter..."
+                                />
+                              </div>
+                              <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-slate-500 cursor-pointer bg-slate-50 px-2 py-1.5 rounded border border-slate-200 hover:bg-slate-100 transition-colors shrink-0">
+                                <input 
+                                  type="checkbox" 
+                                  checked={messageDraft.includeCandidateBCC} 
+                                  onChange={e => setMessageDraft(prev => ({ ...prev, includeCandidateBCC: e.target.checked }))} 
+                                  className="accent-blue-600 w-3 h-3 cursor-pointer" 
+                                />
+                                BCC Candidate
+                              </label>
+                            </div>
+                          )}
+
+                          {/* Subject */}
+                          <div className="relative mt-2 bg-white rounded-lg shadow-sm">
+                            <label className="text-[10px] text-blue-500 font-bold absolute -top-2 left-3 bg-white px-1 uppercase tracking-wider z-10">Comment Subject*</label>
+                            <div className="relative">
+                              <input
+                                value={isCustomSubject ? 'Others' : messageDraft.subject}
+                                onChange={(e) => { if (!isCustomSubject) { setMessageDraft((prev) => ({ ...prev, subject: e.target.value })); setShowSubjectDropdown(true); } }}
+                                onFocus={() => setShowSubjectDropdown(true)}
+                                onClick={() => setShowSubjectDropdown(true)}
+                                onBlur={() => setTimeout(() => setShowSubjectDropdown(false), 150)}
+                                readOnly={isCustomSubject}
+                                className={`w-full border border-slate-300 rounded-lg text-sm p-3 pr-10 outline-none focus:border-blue-500 transition-colors bg-transparent ${isCustomSubject ? 'text-slate-400 cursor-pointer' : ''}`}
+                                placeholder="Find name..."
+                              />
+                              <button 
+                                type="button"
+                                onMouseDown={(e) => { 
+                                  e.preventDefault(); 
+                                  setShowSubjectDropdown(!showSubjectDropdown); 
+                                }}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors"
+                              >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                              </button>
+                            </div>
+                            {showSubjectDropdown && (
+                              <div className="absolute z-[9999] top-full left-0 w-full mt-0.5 bg-white border border-slate-200 rounded-lg shadow-xl max-h-44 overflow-y-auto">
+                                {(COMMENT_SUBJECTS.includes(isCustomSubject ? '' : messageDraft.subject || '') 
+                                  ? COMMENT_SUBJECTS 
+                                  : COMMENT_SUBJECTS.filter(s => s.toLowerCase().includes((isCustomSubject ? '' : messageDraft.subject || '').toLowerCase()))
+                                ).map((subject, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="px-3 py-3 hover:bg-blue-50 cursor-pointer text-sm text-slate-700 border-b last:border-b-0 border-slate-100 transition-colors"
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      if (subject === 'Others') {
+                                        setIsCustomSubject(true);
+                                        setMessageDraft((prev) => ({ ...prev, subject: '' }));
+                                      } else {
+                                        setIsCustomSubject(false);
+                                        setMessageDraft((prev) => ({ ...prev, subject }));
+                                      }
+                                      setShowSubjectDropdown(false);
+                                    }}
+                                  >
+                                    {subject}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {isCustomSubject && (
+                              <div className="mt-1.5 relative">
+                                <input
+                                  autoFocus
+                                  value={messageDraft.subject}
+                                  onChange={(e) => setMessageDraft((prev) => ({ ...prev, subject: e.target.value }))}
+                                  className="w-full border border-blue-300 rounded-lg text-sm p-3 pr-10 outline-none focus:border-blue-500 transition-colors"
+                                  placeholder="Type custom subject..."
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => { setIsCustomSubject(false); setMessageDraft((prev) => ({ ...prev, subject: '' })); }}
+                                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
+                                  title="Clear custom subject"
+                                >
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* WYSIWYG Editor */}
+                          <div className="border border-slate-300 bg-white rounded-lg overflow-hidden flex flex-col mt-2 min-h-[300px] shadow-sm">
+                            <Editor 
+                              value={messageDraft.description} 
+                              onChange={(e) => setMessageDraft((prev) => ({ ...prev, description: e.target.value }))}
+                              containerProps={{ style: { resize: 'vertical', height: '100%', minHeight: '300px' } }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Footer */}
+                        <div className="p-4 bg-slate-50 border-t flex justify-between items-center shrink-0">
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="file"
+                              accept="image/*,.pdf"
+                              id="mail-attachment-detail"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                setAttachUploadProgress(0);
+                                reader.onprogress = (event) => {
+                                  if (event.lengthComputable) {
+                                    const pct = Math.round((event.loaded / event.total) * 100);
+                                    setAttachUploadProgress(pct);
+                                  }
+                                };
+                                reader.onload = () => {
+                                  setMessageDraft((prev) => ({
+                                    ...prev,
+                                    attachment: reader.result,
+                                    attachmentName: file.name,
+                                    attachmentType: file.type
+                                  }));
+                                  setAttachUploadProgress(100);
+                                  setTimeout(() => setAttachUploadProgress(null), 1500);
+                                };
+                                reader.onerror = () => {
+                                  setAttachUploadProgress(null);
+                                  toast.error("Failed to read file");
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                            />
+                            <label 
+                              htmlFor="mail-attachment-detail"
+                              className="flex items-center gap-2 px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold rounded-md cursor-pointer transition-colors whitespace-nowrap"
+                            >
+                              <Paperclip size={16} /> Attach Files
+                            </label>
+                            {/* Upload Progress Bar */}
+                            {attachUploadProgress !== null && attachUploadProgress < 100 && (
+                              <div className="w-40 flex flex-col justify-center">
+                                <div className="bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                  <div
+                                    className="h-1.5 bg-blue-500 rounded-full transition-all duration-200"
+                                    style={{ width: `${attachUploadProgress}%` }}
+                                  />
+                                </div>
+                                <p className="text-[9px] text-blue-600 font-bold mt-1">Reading file... {attachUploadProgress}%</p>
+                              </div>
+                            )}
+                            {messageDraft.attachment && attachUploadProgress === null && (
+                              <span className="whitespace-nowrap text-[10px] text-emerald-600 font-bold bg-emerald-50 px-2 py-1.5 rounded-md border border-emerald-200 flex items-center gap-1.5 shadow-sm">
+                                ✓ {messageDraft.attachmentName}
+                                <button type="button" onClick={() => { setMessageDraft(prev => ({ ...prev, attachment: null, attachmentName: '', attachmentType: '' })); }} className="text-emerald-600/60 hover:text-rose-600 transition-colors ml-1"><X size={12} strokeWidth={2.5} /></button>
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex gap-3 relative items-center">
+                            {sendUploadProgress !== null && (
+                              <div className="absolute -top-6 right-0 flex items-center gap-2">
+                                <span className="text-[10px] font-bold text-blue-600">Uploading {sendUploadProgress}%</span>
+                                <div className="w-24 h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                                  <div 
+                                    className="h-full bg-blue-600 rounded-full transition-all duration-200"
+                                    style={{ width: `${sendUploadProgress}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => saveAndSendMessage(true)}
+                              className="px-8 py-2 bg-[#ff6b00] hover:bg-[#e66000] text-white rounded-md font-bold shadow-md transition-colors text-sm flex items-center justify-center min-w-[120px]"
+                              disabled={isSendingMessage}
+                            >
+                              {sendUploadProgress !== null ? 'Sending...' : 'Send'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowAddMessage(false)}
+                              className="px-8 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md font-bold shadow-md transition-colors text-sm"
+                              disabled={isSendingMessage}
+                            >
+                              Close
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>,
+                    document.body
                   )}
                 </div>
-              </div>
+              </motion.div>
             )}
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  </div>
+          </AnimatePresence>
+        </div>
 
         {/* Section: Candidate Profile */}
         <div className="overflow-hidden">
-          <SectionHeader 
-            title="Candidate Profile Details" 
-            id="profile"
-            currentExpanded={expandedSection}
-            setExpanded={setExpandedSection}
-            icon={User} 
-            color="text-red-600"
-          />
           <AnimatePresence>
-            {expandedSection === 'profile' && (
-              <motion.div 
+            {activeTab === 'profile' && (
+              <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
@@ -1161,87 +1278,62 @@ const LeadDetails = ({ user }) => {
               >
                 <div className="p-6 pt-1 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
                   <InfoRow label="Name" value={lead.student_name || "N/A"} />
+                  {lead.passport_number && <InfoRow label="Passport" value={lead.passport_number} />}
                   <InfoRow label="Phone" value={lead.phone || "N/A"} />
                   <InfoRow label="Email" value={lead.email || "N/A"} />
                   <InfoRow label="Domain" value={lead.domain || "N/A"} />
                   <InfoRow label="Interest" value={lead.interested_in || "General Enquiry"} />
                   <InfoRow label="Source" value={lead.source || "N/A"} />
                   <InfoRow label="Source Type" value={(() => {
-                        const st = (lead.source_type === 'Franchise') ? 'Franchise' :
-                          ((lead.company_name && !['-', 'Bluestone', 'BGOI', 'Bluestone Group of Institutions'].includes(lead.company_name)) ? 'Agent' : (lead.source_type || 'Own'));
-                        return st;
-                      })()} />
+                    const st = (lead.source_type === 'Franchise') ? 'Franchise' :
+                      ((lead.company_name && !['-', 'Bluestone', 'BGOI', 'Bluestone Group of Institutions'].includes(lead.company_name)) ? 'Agent' : (lead.source_type || 'Own'));
+                    return st;
+                  })()} />
                   <InfoRow label="Status" value={lead.status || "New"} />
                   <InfoRow label="Assigned" value={lead.assigned_to_name || "Unassigned"} />
                   <InfoRow label="Manager" value={lead.assigned_by_name || "System Admin"} />
                   <InfoRow label="Created" value={formatToLocalDateTime(lead.created_at)} />
                   <InfoRow label="Updated" value={formatToLocalDateTime(lead.updated_at)} />
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
 
-        {/* Section: Remarks */}
-        <div className="overflow-hidden">
-          <SectionHeader 
-            title="Initial Remarks" 
-            id="remarks"
-            currentExpanded={expandedSection}
-            setExpanded={setExpandedSection}
-            icon={PenTool} 
-            color="text-red-600"
-          />
-          <AnimatePresence>
-            {expandedSection === 'remarks' && (
-              <motion.div 
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.3 }}
-                className="overflow-hidden"
-              >
-                <div className="p-8 pt-2 space-y-5">
-                  <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest mb-1">Finalized System Remarks</p>
-                  <textarea
-                    value={remarksDraft}
-                    onChange={(e) => setRemarksDraft(e.target.value)}
-                    readOnly={!!lead.remarks}
-                    className={`w-full min-h-[140px] p-5 text-sm border-2 rounded-2xl outline-none transition-all font-medium leading-relaxed 
-                      ${!!lead.remarks 
-                        ? "bg-slate-100/50 border-slate-200 text-slate-500 cursor-not-allowed select-none" 
-                        : "bg-slate-50/50 border-slate-100 focus:ring-4 ring-amber-500/10 focus:border-amber-500/20"
-                      }
-                    `}
-                    placeholder={!!lead.remarks ? "No initial remarks set" : "Enter the primary system record for this lead..."}
-                  />
-                  {!lead.remarks && (
-                    <button
-                      onClick={saveRemarks}
-                      className="px-8 py-3 text-[10px] font-bold rounded-xl bg-slate-900 text-white hover:bg-black transition-all shadow-lg active:scale-95 uppercase tracking-widest"
-                    >
-                      Lock & Save Initial Remarks
-                    </button>
-                  )}
+                {/* --- INITIAL REMARKS --- */}
+                <div className="p-6 pt-2 border-t border-slate-100 mt-4">
+                  <div className="space-y-4">
+                    <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest">Initial Remarks</p>
+                    <textarea
+                      value={remarksDraft}
+                      onChange={(e) => setRemarksDraft(e.target.value)}
+                      readOnly={!!lead.remarks}
+                      className={`w-full min-h-[140px] p-5 text-sm border-2 rounded-2xl outline-none transition-all font-medium leading-relaxed 
+                        ${!!lead.remarks
+                          ? "bg-slate-100/50 border-slate-200 text-slate-500 cursor-not-allowed select-none"
+                          : "bg-slate-50/50 border-slate-100 focus:ring-4 ring-amber-500/10 focus:border-amber-500/20"
+                        }
+                      `}
+                      placeholder={!!lead.remarks ? "No initial remarks set" : "Enter the primary system record for this lead..."}
+                    />
+                    {!lead.remarks && (
+                      <button
+                        onClick={saveRemarks}
+                        className="px-8 py-3 text-[10px] font-bold rounded-xl bg-slate-900 text-white hover:bg-black transition-all shadow-lg active:scale-95 uppercase tracking-widest"
+                      >
+                        Lock & Save Initial Remarks
+                      </button>
+                    )}
+                  </div>
                 </div>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
+        {/* Initial remarks section merged into profile tab */}
+
         {/* Section: Payments */}
-        <div className="overflow-hidden border-b-0!">
-          <SectionHeader 
-            title="Enrollment & Financial Details" 
-            id="payments"
-            currentExpanded={expandedSection}
-            setExpanded={setExpandedSection}
-            icon={CreditCard} 
-            color="text-red-600"
-          />
+        <div className="overflow-hidden">
           <AnimatePresence>
-            {expandedSection === 'payments' && (
-              <motion.div 
+            {activeTab === 'payments' && (
+              <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
@@ -1250,59 +1342,86 @@ const LeadDetails = ({ user }) => {
               >
                 <div className="p-8 pt-2 space-y-6">
                   <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest">Fee Tracking Console</p>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
                     <div className="space-y-2">
                       <label className="text-[10px] font-bold text-slate-400 uppercase ml-1">Payment Status</label>
                       <select
-                          disabled={!canEditPayments}
-                          value={paymentDraft.payment_status}
-                          onChange={(e) => setPaymentDraft((prev) => ({ ...prev, payment_status: e.target.value }))}
-                          className={`w-full border rounded-xl px-4 py-4 text-sm font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-4 ring-rose-500/5" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                        disabled={!canEditPayments}
+                        value={paymentDraft.payment_status}
+                        onChange={(e) => setPaymentDraft((prev) => ({ ...prev, payment_status: e.target.value }))}
+                        className={`w-full border rounded-xl px-4 py-4 text-sm font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-4 ring-rose-500/5" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
                       >
-                          {lead.status === "Dropped" ? (
-                            <>
+                        {lead.status === "Dropped" ? (
+                          <>
+                            <optgroup label="Refund Options">
                               <option value="Partial refund">PARTIAL REFUND</option>
                               <option value="Fully refund">FULLY REFUND</option>
                               <option value="No refund">NO REFUND</option>
                               <option value="Refund pending">REFUND PENDING</option>
-                            </>
-                          ) : (
-                            <>
+                            </optgroup>
+                            <optgroup label="Re-Enrollment Options">
                               <option value="Advance payment">ADVANCE PAYMENT</option>
                               <option value="Partial Payment">PARTIAL PAYMENT</option>
                               <option value="Full payment">FULL PAYMENT</option>
                               <option value="No Fee">NO FEE</option>
                               <option value="Pending payment">PENDING PAYMENT</option>
-                            </>
-                          )}
+                            </optgroup>
+                          </>
+                        ) : (
+                          <>
+                            <option value="Advance payment">ADVANCE PAYMENT</option>
+                            <option value="Partial Payment">PARTIAL PAYMENT</option>
+                            <option value="Full payment">FULL PAYMENT</option>
+                            <option value="No Fee">NO FEE</option>
+                            <option value="Pending payment">PENDING PAYMENT</option>
+                          </>
+                        )}
                       </select>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase ml-1">Payment Date</label>
+                      <input
+                        type="date"
+                        disabled={!canEditPayments}
+                        value={paymentDraft.payment_date || ""}
+                        onChange={(e) => setPaymentDraft((prev) => ({ ...prev, payment_date: e.target.value }))}
+                        className={`w-full border rounded-xl px-4 py-4 text-sm font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-4 ring-rose-500/5" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                      />
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-bold text-slate-400 uppercase ml-1">Total Course Fee</label>
                       <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          disabled={!canEditPayments}
-                          value={paymentDraft.total_fees}
-                          onChange={(e) => setPaymentDraft((prev) => ({ ...prev, total_fees: e.target.value }))}
-                          className={`w-full border rounded-xl px-4 py-4 text-sm font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-4 ring-rose-500/5" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                          placeholder="0.00"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        disabled={!canEditPayments}
+                        value={paymentDraft.total_fees}
+                        onChange={(e) => setPaymentDraft((prev) => ({ ...prev, total_fees: e.target.value }))}
+                        className={`w-full border rounded-xl px-4 py-4 text-sm font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-4 ring-rose-500/5" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                        placeholder="0.00"
                       />
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-bold text-slate-400 uppercase ml-1">Total Paid Amount</label>
                       <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          disabled={!canEditPayments}
-                          value={paymentDraft.paid_amount}
-                          onChange={(e) => setPaymentDraft((prev) => ({ ...prev, paid_amount: e.target.value }))}
-                          className={`w-full border rounded-xl px-4 py-4 text-sm font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-4 ring-rose-500/5" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                          placeholder="0.00"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        disabled={!canEditPayments}
+                        value={paymentDraft.paid_amount}
+                        onChange={(e) => setPaymentDraft((prev) => ({ ...prev, paid_amount: e.target.value }))}
+                        className={`w-full border rounded-xl px-4 py-4 text-sm font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-4 ring-rose-500/5" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                        placeholder="0.00"
                       />
                     </div>
+                  </div>
+                  <div className="flex justify-end pt-2">
+                    <button
+                      onClick={viewPaymentHistory}
+                      className="flex items-center gap-2 px-4 py-2 text-[10px] font-bold rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all shadow-sm active:scale-95 uppercase tracking-widest"
+                    >
+                      <History size={14} /> View Payment History
+                    </button>
                   </div>
 
                   {/* If lead is in the Overseas domain, show the premium milestone and university tables */}
@@ -1322,77 +1441,126 @@ const LeadDetails = ({ user }) => {
                           <table className="w-full text-left text-xs border-collapse">
                             <thead>
                               <tr className="bg-slate-100/80 text-slate-500 font-extrabold uppercase text-[9px] tracking-wider rounded-xl">
-                                <th className="py-3 px-4 rounded-l-xl w-1/4">Milestone</th>
-                                <th className="py-3 px-2 w-1/5">Amount</th>
-                                <th className="py-3 px-2 w-1/5">Payment Status</th>
-                                <th className="py-3 px-2 w-1/5">Amount Paid</th>
+                                <th className="py-3 px-4 rounded-l-xl w-1/5">Milestone</th>
+                                <th className="py-3 px-2 w-[15%]">Date</th>
+                                <th className="py-3 px-2 w-[15%]">Amount</th>
+                                <th className="py-3 px-2 w-[15%]">Payment Status</th>
+                                <th className="py-3 px-2 w-[15%]">Amount Paid</th>
                                 <th className="py-3 px-4 text-right rounded-r-xl w-1/5">Balance</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                              {[
-                                { key: "registration_fee", label: "Registration Fee" },
-                                { key: "after_offer", label: "After Offer" },
-                                { key: "before_visa", label: "Before Visa" }
-                              ].map(({ key, label }) => {
-                                const m = paymentDraft.extra_financials?.overseas_milestones?.[key] || { amount: 0, status: "Unpaid", paid: 0 };
-                                const balance = Math.max(0, (m.amount || 0) - (m.paid || 0));
-                                return (
-                                  <tr key={key} className="hover:bg-slate-100/30 transition-colors">
-                                    <td className="py-4 px-4 pr-2">
-                                      <div className="flex items-center gap-3">
-                                        <span className="w-1.5 h-6 rounded-full bg-rose-500 shadow-sm shadow-rose-200"></span>
-                                        <span className="font-extrabold text-slate-800 tracking-tight uppercase text-xs">
-                                          {label}
-                                        </span>
-                                      </div>
-                                    </td>
-                                    <td className="py-2 px-2 pr-3">
-                                      <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        disabled={!canEditPayments}
-                                        value={m.amount || ""}
-                                        onChange={(e) => handleMilestoneChange(key, "amount", e.target.value)}
-                                        className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                                        placeholder="0.00"
-                                      />
-                                    </td>
-                                    <td className="py-2 px-2 pr-3">
-                                      <select
-                                        disabled={!canEditPayments}
-                                        value={m.status || "Pending payment"}
-                                        onChange={(e) => handleMilestoneChange(key, "status", e.target.value)}
-                                        className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                                      >
-                                        <option value="Advance payment">ADVANCE PAYMENT</option>
-                                        <option value="Partial Payment">PARTIAL PAYMENT</option>
-                                        <option value="Full payment">FULL PAYMENT</option>
-                                        <option value="No Fee">NO FEE</option>
-                                        <option value="Pending payment">PENDING PAYMENT</option>
-                                      </select>
-                                    </td>
-                                    <td className="py-2 px-2 pr-3">
-                                      <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        disabled={!canEditPayments}
-                                        value={m.paid || ""}
-                                        onChange={(e) => handleMilestoneChange(key, "paid", e.target.value)}
-                                        className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                                        placeholder="0.00"
-                                      />
-                                    </td>
-                                    <td className="py-4 px-4 text-right font-black text-rose-600 tabular-nums text-xs">
-                                      {balance.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
+                              {(() => {
+                                const defaultMilestones = [
+                                  { key: "registration_fee", label: "Registration Fee" },
+                                  { key: "after_offer", label: "After Offer" },
+                                  { key: "before_visa", label: "Before Visa" }
+                                ];
+                                const milestonesObj = paymentDraft.extra_financials?.overseas_milestones || {};
+                                const dynamicMilestoneKeys = Object.keys(milestonesObj).filter(k => !defaultMilestones.find(d => d.key === k));
+
+                                const allMilestones = [
+                                  ...defaultMilestones,
+                                  ...dynamicMilestoneKeys.map(k => ({ key: k, label: milestonesObj[k].label || "Custom Fee", isDynamic: true }))
+                                ];
+
+                                return allMilestones.map(({ key, label, isDynamic }) => {
+                                  const m = milestonesObj[key] || { amount: 0, status: "Unpaid", paid: 0, date: "" };
+                                  const balance = Math.max(0, (m.amount || 0) - (m.paid || 0));
+                                  return (
+                                    <tr key={key} className="hover:bg-slate-100/30 transition-colors">
+                                      <td className="py-4 px-4 pr-2">
+                                        <div className="flex items-center gap-2">
+                                          {isDynamic && canEditPayments ? (
+                                            <>
+                                              <button type="button" onClick={() => handleRemoveMilestone(key)} className="text-rose-500 hover:bg-rose-100 p-1 rounded transition-colors" title="Remove">
+                                                <Trash2 size={14} />
+                                              </button>
+                                              <input
+                                                type="text"
+                                                value={m.label || label}
+                                                onChange={(e) => handleMilestoneChange(key, "label", e.target.value)}
+                                                className="w-full border-b border-dashed border-slate-300 px-1 py-1 text-xs font-bold bg-transparent outline-none focus:border-rose-500 uppercase tracking-tight text-slate-800"
+                                                placeholder="Fee Name"
+                                              />
+                                            </>
+                                          ) : (
+                                            <>
+                                              <span className="w-1.5 h-6 rounded-full bg-rose-500 shadow-sm shadow-rose-200 shrink-0"></span>
+                                              <span className="font-extrabold text-slate-800 tracking-tight uppercase text-xs">
+                                                {m.label || label}
+                                              </span>
+                                            </>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <input
+                                          type="date"
+                                          disabled={!canEditPayments}
+                                          value={m.date || ""}
+                                          onChange={(e) => handleMilestoneChange(key, "date", e.target.value)}
+                                          className={`w-full border rounded-xl px-2 py-2 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                        />
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="0.01"
+                                          disabled={!canEditPayments}
+                                          value={m.amount || ""}
+                                          onChange={(e) => handleMilestoneChange(key, "amount", e.target.value)}
+                                          className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                          placeholder="0.00"
+                                        />
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <select
+                                          disabled={!canEditPayments}
+                                          value={m.status || "Pending payment"}
+                                          onChange={(e) => handleMilestoneChange(key, "status", e.target.value)}
+                                          className={`w-full border rounded-xl px-2 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                        >
+                                          <option value="Advance payment">ADVANCE</option>
+                                          <option value="Partial Payment">PARTIAL</option>
+                                          <option value="Full payment">FULL</option>
+                                          <option value="No Fee">NO FEE</option>
+                                          <option value="Pending payment">PENDING</option>
+                                        </select>
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="0.01"
+                                          disabled={!canEditPayments}
+                                          value={m.paid || ""}
+                                          onChange={(e) => handleMilestoneChange(key, "paid", e.target.value)}
+                                          className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                          placeholder="0.00"
+                                        />
+                                      </td>
+                                      <td className="py-4 px-4 text-right font-black text-rose-600 tabular-nums text-xs">
+                                        {balance.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                      </td>
+                                    </tr>
+                                  );
+                                });
+                              })()}
                             </tbody>
                           </table>
+                          {canEditPayments && (
+                            <div className="mt-4 px-2">
+                              <button
+                                type="button"
+                                onClick={handleAddDynamicMilestone}
+                                className="flex items-center gap-1 text-[10px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-3 py-2 rounded-lg transition-colors uppercase tracking-widest"
+                              >
+                                <Plus size={14} /> Add Other Payment
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -1410,90 +1578,139 @@ const LeadDetails = ({ user }) => {
                           <table className="w-full text-left text-xs border-collapse">
                             <thead>
                               <tr className="bg-slate-100/80 text-slate-500 font-extrabold uppercase text-[9px] tracking-wider rounded-xl">
-                                <th className="py-3 px-4 rounded-l-xl w-1/5">Fee Type</th>
-                                <th className="py-3 px-2 w-1/6">Allotted Value</th>
-                                <th className="py-3 px-2 w-1/6">Maintained Value</th>
-                                <th className="py-3 px-2 w-1/6">Payment Status</th>
-                                <th className="py-3 px-2 w-1/6">Amount Paid</th>
-                                <th className="py-3 px-4 text-right rounded-r-xl w-1/6">Balance</th>
+                                <th className="py-3 px-4 rounded-l-xl w-[20%]">Fee Type</th>
+                                <th className="py-3 px-2 w-[12%]">Date</th>
+                                <th className="py-3 px-2 w-[13%]">Allotted Value</th>
+                                <th className="py-3 px-2 w-[13%]">Maintained Value</th>
+                                <th className="py-3 px-2 w-[14%]">Payment Status</th>
+                                <th className="py-3 px-2 w-[13%]">Amount Paid</th>
+                                <th className="py-3 px-4 text-right rounded-r-xl w-[15%]">Balance</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                              {[
-                                { key: "tution_fee", label: "Tuition Fee" },
-                                { key: "living_cost", label: "Living Cost" },
-                                { key: "accommodation", label: "Accommodation" }
-                              ].map(({ key, label }) => {
-                                const f = paymentDraft.extra_financials?.university_fees?.[key] || { allotted: 0, maintained: 0, status: "Unpaid", paid: 0 };
-                                const balance = Math.max(0, (f.allotted || 0) - (f.paid || 0));
-                                return (
-                                  <tr key={key} className="hover:bg-slate-100/30 transition-colors">
-                                    <td className="py-4 px-4 pr-2">
-                                      <div className="flex items-center gap-3">
-                                        <span className="w-1.5 h-6 rounded-full bg-amber-500 shadow-sm shadow-amber-200"></span>
-                                        <span className="font-extrabold text-slate-800 tracking-tight uppercase text-xs">
-                                          {label}
-                                        </span>
-                                      </div>
-                                    </td>
-                                    <td className="py-2 px-2 pr-3">
-                                      <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        disabled={!canEditPayments}
-                                        value={f.allotted || ""}
-                                        onChange={(e) => handleUniversityFeeChange(key, "allotted", e.target.value)}
-                                        className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                                        placeholder="0.00"
-                                      />
-                                    </td>
-                                    <td className="py-2 px-2 pr-3">
-                                      <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        disabled={!canEditPayments}
-                                        value={f.maintained || ""}
-                                        onChange={(e) => handleUniversityFeeChange(key, "maintained", e.target.value)}
-                                        className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                                        placeholder="0.00"
-                                      />
-                                    </td>
-                                    <td className="py-2 px-2 pr-3">
-                                      <select
-                                        disabled={!canEditPayments}
-                                        value={f.status || "Pending payment"}
-                                        onChange={(e) => handleUniversityFeeChange(key, "status", e.target.value)}
-                                        className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                                      >
-                                        <option value="Advance payment">ADVANCE PAYMENT</option>
-                                        <option value="Partial Payment">PARTIAL PAYMENT</option>
-                                        <option value="Full payment">FULL PAYMENT</option>
-                                        <option value="No Fee">NO FEE</option>
-                                        <option value="Pending payment">PENDING PAYMENT</option>
-                                      </select>
-                                    </td>
-                                    <td className="py-2 px-2 pr-3">
-                                      <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        disabled={!canEditPayments}
-                                        value={f.paid || ""}
-                                        onChange={(e) => handleUniversityFeeChange(key, "paid", e.target.value)}
-                                        className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-rose-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
-                                        placeholder="0.00"
-                                      />
-                                    </td>
-                                    <td className="py-4 px-4 text-right font-black text-rose-600 tabular-nums text-xs">
-                                      {balance.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
+                              {(() => {
+                                const defaultUniversityFees = [
+                                  { key: "tution_fee", label: "Tuition Fee" },
+                                  { key: "living_cost", label: "Living Cost" },
+                                  { key: "accommodation", label: "Accommodation" }
+                                ];
+                                const uniFeesObj = paymentDraft.extra_financials?.university_fees || {};
+                                const dynamicUniFeeKeys = Object.keys(uniFeesObj).filter(k => !defaultUniversityFees.find(d => d.key === k));
+
+                                const allUniversityFees = [
+                                  ...defaultUniversityFees,
+                                  ...dynamicUniFeeKeys.map(k => ({ key: k, label: uniFeesObj[k].label || "Custom Fee", isDynamic: true }))
+                                ];
+
+                                return allUniversityFees.map(({ key, label, isDynamic }) => {
+                                  const f = uniFeesObj[key] || { allotted: 0, maintained: 0, status: "Unpaid", paid: 0, date: "" };
+                                  const balance = Math.max(0, (f.allotted || 0) - (f.paid || 0));
+                                  return (
+                                    <tr key={key} className="hover:bg-slate-100/30 transition-colors">
+                                      <td className="py-4 px-4 pr-2">
+                                        <div className="flex items-center gap-2">
+                                          {isDynamic && canEditPayments ? (
+                                            <>
+                                              <button type="button" onClick={() => handleRemoveUniversityFee(key)} className="text-amber-500 hover:bg-amber-100 p-1 rounded transition-colors" title="Remove">
+                                                <Trash2 size={14} />
+                                              </button>
+                                              <input
+                                                type="text"
+                                                value={f.label || label}
+                                                onChange={(e) => handleUniversityFeeChange(key, "label", e.target.value)}
+                                                className="w-full border-b border-dashed border-slate-300 px-1 py-1 text-xs font-bold bg-transparent outline-none focus:border-amber-500 uppercase tracking-tight text-slate-800"
+                                                placeholder="Fee Name"
+                                              />
+                                            </>
+                                          ) : (
+                                            <>
+                                              <span className="w-1.5 h-6 rounded-full bg-amber-500 shadow-sm shadow-amber-200 shrink-0"></span>
+                                              <span className="font-extrabold text-slate-800 tracking-tight uppercase text-xs">
+                                                {f.label || label}
+                                              </span>
+                                            </>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <input
+                                          type="date"
+                                          disabled={!canEditPayments}
+                                          value={f.date || ""}
+                                          onChange={(e) => handleUniversityFeeChange(key, "date", e.target.value)}
+                                          className={`w-full border rounded-xl px-2 py-2 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-amber-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                        />
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="0.01"
+                                          disabled={!canEditPayments}
+                                          value={f.allotted || ""}
+                                          onChange={(e) => handleUniversityFeeChange(key, "allotted", e.target.value)}
+                                          className={`w-full border rounded-xl px-2 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-amber-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                          placeholder="0.00"
+                                        />
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="0.01"
+                                          disabled={!canEditPayments}
+                                          value={f.maintained || ""}
+                                          onChange={(e) => handleUniversityFeeChange(key, "maintained", e.target.value)}
+                                          className={`w-full border rounded-xl px-2 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-amber-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                          placeholder="0.00"
+                                        />
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <select
+                                          disabled={!canEditPayments}
+                                          value={f.status || "Pending payment"}
+                                          onChange={(e) => handleUniversityFeeChange(key, "status", e.target.value)}
+                                          className={`w-full border rounded-xl px-2 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-amber-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                        >
+                                          <option value="Advance payment">ADVANCE</option>
+                                          <option value="Partial Payment">PARTIAL</option>
+                                          <option value="Full payment">FULL</option>
+                                          <option value="No Fee">NO FEE</option>
+                                          <option value="Pending payment">PENDING</option>
+                                        </select>
+                                      </td>
+                                      <td className="py-2 px-2 pr-3">
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          step="0.01"
+                                          disabled={!canEditPayments}
+                                          value={f.paid || ""}
+                                          onChange={(e) => handleUniversityFeeChange(key, "paid", e.target.value)}
+                                          className={`w-full border rounded-xl px-2 py-2.5 text-xs font-bold shadow-sm transition-all ${canEditPayments ? "bg-white border-slate-200 hover:border-slate-300 outline-none focus:ring-2 ring-amber-500/10" : "bg-slate-100 text-slate-500 cursor-not-allowed border-transparent"}`}
+                                          placeholder="0.00"
+                                        />
+                                      </td>
+                                      <td className="py-4 px-4 text-right font-black text-amber-600 tabular-nums text-xs">
+                                        {balance.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                      </td>
+                                    </tr>
+                                  );
+                                });
+                              })()}
                             </tbody>
                           </table>
+                          {canEditPayments && (
+                            <div className="mt-4 px-2">
+                              <button
+                                type="button"
+                                onClick={handleAddDynamicUniversityFee}
+                                className="flex items-center gap-1 text-[10px] font-bold text-amber-600 hover:text-amber-700 bg-amber-50 hover:bg-amber-100 px-3 py-2 rounded-lg transition-colors uppercase tracking-widest"
+                              >
+                                <Plus size={14} /> Add Other Payment
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1510,33 +1727,28 @@ const LeadDetails = ({ user }) => {
                 </div>
               </motion.div>
             )}
-            </AnimatePresence>
+          </AnimatePresence>
         </div>
 
         {/* Section: Documents */}
         <div className="overflow-hidden">
-          <SectionHeader 
-            title="Candidate Document Management" 
-            id="documents"
-            currentExpanded={expandedSection}
-            setExpanded={setExpandedSection}
-            icon={FileText} 
-            color="text-emerald-600"
-            rightElement={docStats.total > 0 && <DocPercentageCircle percentage={docStats.percentage} />}
-          />
           <AnimatePresence>
-            {expandedSection === 'documents' && (
-              <motion.div 
+            {activeTab === 'documents' && (
+              <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
                 transition={{ duration: 0.3 }}
                 className="overflow-hidden"
               >
-                <DocumentManager 
-                  leadId={leadId} 
-                  isAdminTier={isAdminTier} 
-                  onStatsUpdate={setDocStats} 
+                <DocumentManager
+                  leadId={leadId}
+                  leadName={lead?.student_name || ""}
+                  leadEmail={lead?.email || ""}
+                  leadCode={lead?.lead_code || leadId}
+                  isAdminTier={isAdminTier}
+                  onStatsUpdate={setDocStats}
+                  isOverseas={lead?.domain?.toLowerCase() === 'overseas'}
                 />
               </motion.div>
             )}
@@ -1575,17 +1787,23 @@ const LeadDetails = ({ user }) => {
                       <tr key={h.id || i} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors align-top">
                         <td className="p-3 space-y-2">
                           <div>
-                              <p className="text-[9px] font-black text-blue-600 uppercase tracking-tighter">Subject</p>
-                              <p className="font-bold text-slate-700">{h.subject}</p>
+                            <p className="text-[9px] font-black text-blue-600 uppercase tracking-tighter">Subject</p>
+                            <p className="font-bold text-slate-700">{h.subject}</p>
                           </div>
                           <div className="pt-1">
-                               <p className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Description</p>
-                               <p className="text-slate-600 whitespace-pre-wrap leading-relaxed">{h.description}</p>
+                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Description</p>
+                            <div className="text-slate-600 whitespace-pre-wrap leading-relaxed">
+                              {/<\/?[a-z][\s\S]*>/i.test(h.description) ? (
+                                <div dangerouslySetInnerHTML={{ __html: h.description }} className="[&_*]:!text-slate-700 [&_*]:!bg-transparent [&_a]:!text-blue-600 [&_a]:!underline" />
+                              ) : (
+                                h.description
+                              )}
+                            </div>
                           </div>
                           {h.attachment_name && (
-                              <div className="pt-1 flex items-center gap-1.5 text-blue-600 font-bold text-[9px] bg-blue-50/50 p-1.5 rounded-lg w-fit">
-                                  📎 {h.attachment_name}
-                              </div>
+                            <div className="pt-1 flex items-center gap-1.5 text-blue-600 font-bold text-[9px] bg-blue-50/50 p-1.5 rounded-lg w-fit">
+                              📎 {h.attachment_name}
+                            </div>
                           )}
                         </td>
                         <td className="p-3">
@@ -1601,11 +1819,73 @@ const LeadDetails = ({ user }) => {
                 </tbody>
               </table>
             </div>
-            
+
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end">
-                <button onClick={() => setShowHistory(false)} className="px-6 py-2 text-[10px] font-black rounded-xl bg-slate-800 text-white hover:bg-black transition-all uppercase tracking-widest">
-                    Got it
-                </button>
+              <button onClick={() => setShowHistory(false)} className="px-6 py-2 text-[10px] font-black rounded-xl bg-slate-800 text-white hover:bg-black transition-all uppercase tracking-widest">
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Payment History Modal */}
+      {showPaymentHistory && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-in fade-in duration-300">
+          <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col shadow-2xl animate-in zoom-in-95 duration-300">
+            <div className="flex justify-between items-center p-5 border-b border-slate-100 bg-slate-50/50">
+              <div>
+                <h3 className="font-black text-slate-800 uppercase tracking-tight">Payment History</h3>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Audit trail of financial changes</p>
+              </div>
+              <button onClick={() => setShowPaymentHistory(false)} className="w-8 h-8 flex items-center justify-center rounded-full bg-white border border-slate-200 text-slate-400 hover:text-rose-600 transition-colors shadow-sm font-black">
+                ×
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-auto p-5">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-slate-50 sticky top-0 z-10">
+                  <tr className="text-[9px] uppercase text-slate-500 font-black">
+                    <th className="p-3 border-b">Field Changed</th>
+                    <th className="p-3 border-b">Old Value</th>
+                    <th className="p-3 border-b">New Value</th>
+                    <th className="p-3 border-b">Modified By</th>
+                    <th className="p-3 border-b">Modified At</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paymentHistoryData.length === 0 ? (
+                    <tr><td colSpan={5} className="p-8 text-center text-slate-400 font-bold">NO PAYMENT HISTORY FOUND</td></tr>
+                  ) : (
+                    paymentHistoryData.map((h, i) => (
+                      <tr key={i} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors align-middle">
+                        <td className="p-3 font-bold text-slate-700 capitalize">
+                          {h.field_name.replace('_', ' ')}
+                        </td>
+                        <td className="p-3 text-slate-500">
+                          {h.old_value || "-"}
+                        </td>
+                        <td className="p-3 text-slate-800 font-bold">
+                          {h.new_value || "-"}
+                        </td>
+                        <td className="p-3">
+                          <p className="font-black text-slate-700 uppercase tracking-tighter">{h.changed_by || "System"}</p>
+                        </td>
+                        <td className="p-3 text-slate-500 whitespace-nowrap tabular-nums">
+                          {formatToLocalDateTime(h.changed_at)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end">
+              <button onClick={() => setShowPaymentHistory(false)} className="px-6 py-2 text-[10px] font-black rounded-xl bg-slate-800 text-white hover:bg-black transition-all uppercase tracking-widest">
+                Close
+              </button>
             </div>
           </div>
         </div>
@@ -1673,25 +1953,25 @@ const FilePreviewModal = ({ file, onClose }) => {
             </button>
           </div>
         </div>
-        
+
         <div className="flex-1 bg-slate-50 p-8 overflow-auto flex items-center justify-center">
           {isPDF ? (
-            <iframe 
-              src={`${file.url}#toolbar=0`} 
+            <iframe
+              src={`${file.url}#toolbar=0`}
               className="w-full h-full rounded-xl shadow-inner border border-slate-200"
               title="PDF Preview"
             />
           ) : (
-            <img 
-              src={file.url} 
-              alt={file.name} 
+            <img
+              src={file.url}
+              alt={file.name}
               className="max-w-full max-h-full object-contain rounded-xl shadow-2xl border border-white p-2 bg-white"
             />
           )}
         </div>
 
         <div className="p-4 bg-white border-t border-slate-100 flex justify-center">
-            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em]">Bluestone Secure Document Viewer</p>
+          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em]">Bluestone Secure Document Viewer</p>
         </div>
       </div>
     </div>,
@@ -1699,17 +1979,21 @@ const FilePreviewModal = ({ file, onClose }) => {
   );
 };
 
-const DocRow = ({ req, upload, onUpload, onDelete, onCheck, uploading, isAdminTier, onPreview }) => {
-  const statusColors = {
-    'Pending': 'bg-slate-100 text-slate-500',
-    'Collected': 'bg-amber-100 text-amber-600',
-    'Uploaded': 'bg-blue-100 text-blue-600',
-    'Verified': 'bg-emerald-100 text-emerald-600',
-    'Rejected': 'bg-rose-100 text-rose-600'
-  };
+const DocRow = ({ req, upload, onUpload, onDelete, onCheck, uploading, isAdminTier, onPreview, isOverseas, leadId }) => {
 
   const handleDownload = async (path, filename) => {
     try {
+      if (leadId) {
+        await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/documents/notify-download`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${localStorage.getItem("token")}`
+          },
+          body: JSON.stringify({ filename: filename || "document" })
+        }).catch(e => console.error("Notify failed", e));
+      }
+
       const response = await fetch(`${API_BASE_URL_PORTAL}/${path}`);
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
@@ -1725,90 +2009,106 @@ const DocRow = ({ req, upload, onUpload, onDelete, onCheck, uploading, isAdminTi
     }
   };
 
+  const displayName = cleanDocumentName(req.document_name);
+  const uploadDate = upload?.uploaded_at || upload?.created_at;
+  const dateLabel = uploadDate
+    ? new Date(uploadDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    : null;
+
   return (
-    <tr className="border-t border-slate-100 hover:bg-slate-50/50 transition-colors">
-      <td className="py-2 pl-6 pr-4">
-        <div className="flex items-center gap-3">
-          <div className={`p-2 rounded-lg ${upload ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-50 text-slate-400'}`}>
-            <FileText size={16} />
+    <div className="flex items-center gap-3 py-3 px-4 border-b border-slate-50 hover:bg-slate-50/50 transition-colors group">
+      {/* Status Indicator */}
+      <div className="shrink-0">
+        {upload ? (
+          <div className="w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center shadow-sm">
+            <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
           </div>
-          <div className="flex-1 min-w-0">
-            <p 
-              className={`text-xs font-bold truncate ${upload ? 'text-emerald-600 hover:underline cursor-pointer' : 'text-slate-700'}`}
-              onClick={() => upload && window.open(`${API_BASE_URL_PORTAL}/${upload.file_path}`, '_blank')}
-            >
-              {cleanDocumentName(req.document_name)}
-            </p>
-            <p className="text-[9px] text-slate-400 uppercase tracking-tighter font-bold">{req.level} Requirement</p>
-          </div>
-        </div>
-      </td>
-      <td className="py-2 px-4 text-center">
-        {req.id && (
-          <input 
-            type="checkbox"
-            checked={!!upload}
-            onChange={() => !uploading && onCheck(req.id, req.document_name)}
-            className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer transition-all hover:scale-110"
-            title="Mark as Received/Collected"
-            disabled={uploading || (upload && upload.status !== 'Collected')}
-          />
-        )}
-      </td>
-      <td className="py-2 px-4">
-        {req.is_mandatory ? (
-          <span className="text-[8px] font-black uppercase bg-rose-50 text-rose-500 px-1.5 py-0.5 rounded border border-rose-100">Mandatory</span>
         ) : (
-          <span className="text-[8px] font-black uppercase bg-slate-50 text-slate-400 px-1.5 py-0.5 rounded border border-slate-100">Optional</span>
+          <div className="w-6 h-6 rounded-full border-2 border-slate-200 bg-white" />
         )}
-      </td>
-      <td className="py-2 px-4">
-        <div className={`inline-flex px-2 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${statusColors[upload?.status === 'Collected' ? 'Pending' : (upload?.status || 'Pending')]}`}>
-          {upload?.status === 'Collected' ? 'Pending' : (upload?.status || 'Pending')}
+      </div>
+
+      {/* Document Icon + Name */}
+      <div className="flex items-center gap-2 flex-1 min-w-0">
+        <div className={`shrink-0 p-1 rounded ${upload ? 'text-emerald-600' : 'text-slate-400'}`}>
+          <FileText size={16} />
         </div>
-      </td>
-      <td className="py-2 pr-6 pl-4 text-right">
-        <div className="flex items-center justify-end gap-1.5">
-          {upload && (
-            <>
-              <button 
-                onClick={() => onPreview({ url: `${API_BASE_URL_PORTAL}/${upload.file_path}`, name: cleanDocumentName(upload.document_name), type: upload.file_path.split('.').pop() })}
-                className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
-                title="View"
-              >
-                <Eye size={14} />
-              </button>
-              <button 
-                onClick={() => handleDownload(upload.file_path, cleanDocumentName(upload.document_name))}
-                className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all"
-                title="Download"
-              >
-                <Download size={14} />
-              </button>
-              <button 
+        <p
+          className={`text-[12px] font-semibold truncate cursor-pointer transition-colors ${
+            upload ? 'text-slate-700 hover:text-emerald-600' : 'text-slate-500'
+          }`}
+          title={displayName}
+          onClick={() => upload && onPreview({ url: `${API_BASE_URL_PORTAL}/${upload.file_path}`, name: displayName, type: upload.file_path.split('.').pop() })}
+        >
+          {displayName}
+        </p>
+      </div>
+
+      {/* Date */}
+      {dateLabel ? (
+        <div className="shrink-0 text-right">
+          <p className="text-[10px] font-bold text-slate-500 leading-tight">
+            {dateLabel.split(' ')[0]} {dateLabel.split(' ')[1]},
+          </p>
+          <p className="text-[10px] text-slate-400">{dateLabel.split(' ')[2]}</p>
+        </div>
+      ) : (
+        <div className="shrink-0 w-14" />
+      )}
+
+      {/* Actions */}
+      <div className="flex items-center gap-1 shrink-0">
+        {upload ? (
+          <>
+            <button
+              onClick={() => onPreview({ url: `${API_BASE_URL_PORTAL}/${upload.file_path}`, name: displayName, type: upload.file_path.split('.').pop() })}
+              className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-all"
+              title="View"
+            >
+              <Eye size={15} />
+            </button>
+            <button
+              onClick={() => handleDownload(upload.file_path, displayName)}
+              className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg transition-all"
+              title="Download"
+            >
+              <Download size={15} />
+            </button>
+            {!(isOverseas && upload?.file_path) && (
+              <button
                 onClick={() => onDelete(upload.id)}
-                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
+                className="p-1.5 text-rose-400 hover:bg-rose-50 rounded-lg transition-all opacity-0 group-hover:opacity-100"
                 title="Remove"
               >
-                <Trash2 size={14} />
+                <Trash2 size={13} />
               </button>
-            </>
-          )}
-
-          <label className={`flex items-center justify-center gap-2 py-1.5 px-3 rounded-lg text-[9px] font-black uppercase tracking-widest cursor-pointer transition-all ${uploading ? 'bg-slate-100 text-slate-400' : 'bg-slate-800 text-white hover:bg-black shadow-sm'}`}>
-            <UploadCloud size={12} />
-            {uploading ? 'UP...' : (upload ? 'Update' : 'Upload')}
-            <input 
-              type="file" 
-              className="hidden" 
-              disabled={uploading} 
-              accept="application/pdf,image/*" 
-              onChange={(e) => onUpload(e, req.id, req.document_name)} 
+            )}
+          </>
+        ) : (
+          <label className={`flex items-center gap-1.5 py-1 px-2.5 rounded-lg text-[9px] font-black uppercase tracking-widest cursor-pointer transition-all ${
+            uploading ? 'bg-slate-100 text-slate-400' : 'bg-orange-500 text-white hover:bg-orange-600 shadow-sm'
+          }`}>
+            {uploading ? (
+              <span className="animate-pulse">Uploading...</span>
+            ) : (
+              <>
+                <UploadCloud size={11} />
+                Upload
+              </>
+            )}
+            <input
+              type="file"
+              className="hidden"
+              disabled={uploading}
+              accept="application/pdf,image/*"
+              onChange={(e) => onUpload(e, req.id, req.document_name)}
             />
           </label>
-        </div>
-      </td>
-    </tr>
+        )}
+      </div>
+    </div>
   );
 };
 
@@ -1818,7 +2118,7 @@ const cleanDocumentName = (docName) => {
 
 const categorizeDocument = (docName) => {
   const name = String(docName || "").toLowerCase();
-  
+
   // 1. Explicit Category Marker Check (100% reliable for custom uploads)
   if (name.includes("(personal id)")) return "Personal ID";
   if (name.includes("(educational document)")) return "Educational Documents";
@@ -1854,7 +2154,7 @@ const categorizeDocument = (docName) => {
   if (name.includes("visa application") || name.includes("visa file") || name.includes("vaf") || name.includes("appointment") || name.includes("biometric") || name.includes("filed") || name.includes("visa form") || name.includes("visa submission")) {
     return "Visa Filed Document";
   }
-  
+
   return "Other Documents";
 };
 
@@ -1870,105 +2170,383 @@ const CATEGORIES = [
   { name: "Other Documents", icon: FolderOpen, color: "text-slate-600 bg-slate-50 border-slate-100" }
 ];
 
-const CustomUploadModal = ({ category, onClose, onUpload }) => {
-  const [name, setName] = useState("");
+const AddDocumentsModal = ({ category, leadId, leadName, leadEmail, leadCode, onClose, onSuccess }) => {
   const [file, setFile] = useState(null);
+  const [subject, setSubject] = useState("Additional Documents Uploaded");
+  const [message, setMessage] = useState("");
+  const [includeCandidateBcc, setIncludeCandidateBcc] = useState(false);
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     const mainEl = document.querySelector("main.portal-content");
-    const originalBodyOverflow = document.body.style.overflow;
-    const originalMainOverflow = mainEl ? mainEl.style.overflow : "";
-
+    const orig = mainEl ? mainEl.style.overflow : "";
     document.body.style.overflow = "hidden";
-    if (mainEl) {
-      mainEl.style.overflow = "hidden";
-    }
-
+    if (mainEl) mainEl.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = originalBodyOverflow;
-      if (mainEl) {
-        mainEl.style.overflow = originalMainOverflow;
-      }
+      document.body.style.overflow = "";
+      if (mainEl) mainEl.style.overflow = orig;
     };
   }, []);
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!name.trim() || !file) return;
-    onUpload(file, name.trim());
-    onClose();
+
+  const handleFileChange = (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { toast.error("File size exceeds 5 MB"); return; }
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(f.type)) { toast.error("Only PDF and images allowed"); return; }
+    setFile(f);
   };
-  
+
+  const handleSend = async () => {
+    if (!file) { toast.error("Please attach a file"); return; }
+    setSending(true);
+    try {
+      // Auto-derive document name from filename (strip extension)
+      const docName = file.name.replace(/\.[^.]+$/, '');
+      // Append category marker
+      const markers = {
+        "Personal ID": "Personal ID",
+        "Educational Documents": "Educational Document",
+        "Financial/Bank Documents": "Financial Document",
+        "Affidavit Documents": "Affidavit Document",
+        "Offer & CAS Documents": "Offer/CAS Document",
+        "Payment Receipts/TT Copy": "Payment Receipt",
+        "Previous Visa History": "Previous Visa History",
+        "Visa Filed Document": "Visa Filed Document",
+      };
+      const marker = markers[category];
+      const finalDocName = marker && category !== "Other Documents" ? `${docName} (${marker})` : docName;
+
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("documentName", finalDocName);
+      formData.append("subject", subject);
+      formData.append("message", message);
+      formData.append("sendToCandidate", includeCandidateBcc ? "true" : "false");
+
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/documents/upload-with-mail`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        body: formData
+      });
+      if (res.ok) {
+        toast.success("Document uploaded & email sent!");
+        onSuccess();
+        onClose();
+      } else {
+        const err = await res.json();
+        toast.error(err.msg || "Upload failed");
+      }
+    } catch (e) {
+      toast.error("An error occurred");
+    } finally {
+      setSending(false);
+    }
+  };
+
   return createPortal(
-    <div className="fixed inset-0 backdrop-blur-sm bg-black/40 flex items-center justify-center z-[10000] p-4 md:p-6 overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl w-full max-w-md p-6 shadow-2xl flex flex-col relative border border-slate-100 my-auto animate-in zoom-in-95 duration-200">
-        <h3 className="font-black text-slate-800 text-sm uppercase tracking-tight mb-1">Upload Custom Document</h3>
-        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-6">Category: {category}</p>
-        
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Document Name</label>
-            <input 
-              type="text" 
-              required
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="e.g. Bank Balance Certificate, HSC Transcript"
-              className="w-full px-4 py-3 border border-slate-200 rounded-xl outline-none text-xs focus:ring-4 focus:ring-slate-500/10 focus:border-slate-800 transition-all font-medium"
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[10000] p-4">
+      <div className="bg-white rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden border border-slate-100">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-orange-500 to-red-500">
+          <h3 className="font-black text-white text-sm uppercase tracking-tight">Add Documents</h3>
+          <button onClick={onClose} className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/20 transition-all">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3">
+          {/* Dynamic ID Label */}
+          <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-4 py-2.5 border border-slate-100">
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider shrink-0 bg-white border border-slate-200 px-2 py-1 rounded-lg">
+              {leadCode && leadCode.includes('-') ? `${leadCode.split('-')[0]} ID` : "ID"}
+            </span>
+            <span className="text-xs font-bold text-slate-700">{leadCode || leadId}</span>
+          </div>
+
+          {/* To + CC */}
+          <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-4 py-2.5 border border-slate-100 flex-wrap">
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider shrink-0 bg-white border border-slate-200 px-2 py-1 rounded-lg">To</span>
+            <span className="text-xs font-bold text-slate-700 whitespace-nowrap">bluestoneocs@gmail.com, info@bluestoneocs.com, bluestonesoftwaredeveloper@gmail.com</span>
+            
+            <div className="w-px h-5 bg-slate-200 mx-1 hidden sm:block" />
+            
+            {/* Candidate BCC Toggle */}
+            <div className="flex items-center gap-2 bg-white px-2 py-1 rounded-lg border border-slate-200">
+              <span className="text-[9px] font-black text-slate-500 uppercase tracking-wider">Candidate (BCC)</span>
+              <button
+                type="button"
+                onClick={() => setIncludeCandidateBcc(!includeCandidateBcc)}
+                className={`relative w-7 h-4 rounded-full transition-colors ${includeCandidateBcc ? 'bg-orange-500' : 'bg-slate-300'}`}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform ${includeCandidateBcc ? 'translate-x-3' : 'translate-x-0'}`} />
+              </button>
+            </div>
+
+            <div className="flex-1" />
+          </div>
+
+          {/* Subject */}
+          <div className="flex items-center gap-3 rounded-xl px-4 py-2 border border-slate-200">
+            <span className="text-[10px] text-slate-400 uppercase tracking-wider shrink-0">Subject*</span>
+            <input
+              type="text"
+              value={subject}
+              onChange={e => setSubject(e.target.value)}
+              placeholder="Additional Documents Uploaded"
+              className="flex-1 text-xs font-medium outline-none text-slate-700 bg-transparent placeholder:text-slate-300"
             />
           </div>
-          
-          <div>
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Select File</label>
-            <div className="relative border-2 border-dashed border-slate-200 rounded-xl p-6 text-center hover:border-slate-400 transition-colors">
-              <input 
-                type="file" 
-                required
-                accept="application/pdf,image/*"
-                onChange={e => setFile(e.target.files?.[0] || null)}
-                className="absolute inset-0 opacity-0 cursor-pointer"
-              />
-              <UploadCloud className="mx-auto mb-2 text-slate-400 animate-bounce" size={24} />
-              <p className="text-xs text-slate-600 font-bold truncate max-w-full">
-                {file ? file.name : "Click or drag file here"}
-              </p>
-              <p className="text-[9px] text-slate-400 mt-1 uppercase">PDF, JPG, PNG (Max 5MB)</p>
+
+          {/* Message Body */}
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="flex items-center gap-1 px-3 py-2 border-b border-slate-100 bg-slate-50 flex-wrap">
+              {['B', 'I', 'U'].map(fmt => (
+                <button key={fmt} type="button"
+                  className="w-6 h-6 flex items-center justify-center text-xs font-black text-slate-600 hover:bg-slate-200 rounded transition-all">
+                  {fmt}
+                </button>
+              ))}
+              <div className="w-px h-4 bg-slate-200 mx-1" />
+              <span className="text-[10px] text-slate-400">13</span>
+              <span className="text-[10px] text-slate-400 ml-2">A</span>
             </div>
+            <textarea
+              value={message}
+              onChange={e => setMessage(e.target.value)}
+              placeholder="Type your message here..."
+              rows={6}
+              className="w-full px-4 py-3 text-xs text-slate-700 outline-none resize-none placeholder:text-slate-300 bg-white"
+            />
           </div>
-          
-          <div className="flex gap-3 pt-2">
-            <button 
-              type="button" 
-              onClick={onClose}
-              className="flex-1 py-3 text-[10px] font-black rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 uppercase tracking-widest transition-all"
-            >
-              Cancel
-            </button>
-            <button 
-              type="submit" 
-              disabled={!name.trim() || !file}
-              className="flex-1 py-3 text-[10px] font-black rounded-xl bg-slate-900 text-white hover:bg-black uppercase tracking-widest transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
-            >
-              Upload
-            </button>
-          </div>
-        </form>
+
+          {/* Attach File */}
+          <label className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 border-dashed cursor-pointer transition-all ${
+            file ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-slate-50 hover:border-orange-300 hover:bg-orange-50/30'
+          }`}>
+            <Paperclip size={16} className={file ? 'text-emerald-600' : 'text-slate-400'} />
+            <span className={`text-xs font-bold flex-1 truncate ${file ? 'text-emerald-700' : 'text-slate-400'}`}>
+              {file ? file.name : "Attach Files — PDF, JPG, PNG (Max 5MB)"}
+            </span>
+            {file && (
+              <button type="button" onClick={(e) => { e.preventDefault(); setFile(null); }}
+                className="text-rose-500 hover:text-rose-700 shrink-0">
+                <X size={14} />
+              </button>
+            )}
+            <input type="file" className="hidden" accept="application/pdf,image/*" onChange={handleFileChange} />
+          </label>
+        </div>
+
+        {/* Footer Buttons */}
+        <div className="px-5 py-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-end gap-3">
+          <button
+            onClick={onClose}
+            className="px-6 py-2.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-red-500 hover:bg-red-600 text-white transition-all shadow-sm"
+          >
+            Close
+          </button>
+          <button
+            onClick={handleSend}
+            disabled={sending || !file}
+            className="px-6 py-2.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-orange-500 hover:bg-orange-600 text-white transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {sending ? 'Sending...' : 'Send'}
+          </button>
+        </div>
       </div>
     </div>,
     document.body
   );
 };
 
-const DocumentManager = ({ leadId, isAdminTier, onStatsUpdate }) => {
+// ─── Candidate Photo Uploader with Crop ──────────────────────────────────────
+const createImage = (url) =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    img.addEventListener('load', () => resolve(img));
+    img.addEventListener('error', (err) => reject(err));
+    img.setAttribute('crossOrigin', 'anonymous');
+    img.src = url;
+  });
+
+async function getCroppedImg(imageSrc, pixelCrop) {
+  const image = await createImage(imageSrc);
+  const canvas = document.createElement('canvas');
+  canvas.width = pixelCrop.width;
+  canvas.height = pixelCrop.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, pixelCrop.x, pixelCrop.y, pixelCrop.width, pixelCrop.height, 0, 0, pixelCrop.width, pixelCrop.height);
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.92);
+  });
+}
+
+const CandidatePhotoUploader = ({ leadId }) => {
+  const [photoUrl, setPhotoUrl] = useState(null);
+  const [loadingPhoto, setLoadingPhoto] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [rawSrc, setRawSrc] = useState(null);
+  const [crop, setCrop] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
+  const [showCropper, setShowCropper] = useState(false);
+  const fileRef = useRef();
+
+  useEffect(() => {
+    setLoadingPhoto(true);
+    fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/photo`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+    })
+      .then(r => r.json())
+      .then(d => setPhotoUrl(d.photo_url ? `${API_BASE_URL_PORTAL}/${d.photo_url}` : null))
+      .catch(() => {})
+      .finally(() => setLoadingPhoto(false));
+  }, [leadId]);
+
+  const onFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error('Only JPEG, PNG, or WEBP images allowed');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => { setRawSrc(reader.result); setShowCropper(true); setCrop({ x: 0, y: 0 }); setZoom(1); };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const onCropComplete = useCallback((_, pixels) => { setCroppedAreaPixels(pixels); }, []);
+
+  const handleSave = async () => {
+    if (!croppedAreaPixels) return;
+    setUploading(true);
+    try {
+      const blob = await getCroppedImg(rawSrc, croppedAreaPixels);
+      const formData = new FormData();
+      formData.append('photo', blob, `photo_${leadId}.jpg`);
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/photo`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+        body: formData
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setPhotoUrl(`${API_BASE_URL_PORTAL}/${data.photo_url}?t=${Date.now()}`);
+        setShowCropper(false);
+        setRawSrc(null);
+        toast.success('Photo uploaded!');
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Upload failed');
+      }
+    } catch { toast.error('Upload error'); }
+    finally { setUploading(false); }
+  };
+
+  const handleRemove = async () => {
+    if (!(await confirmToast('Remove candidate photo?', 'Remove'))) return;
+    await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/photo`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+    });
+    setPhotoUrl(null);
+    toast.success('Photo removed');
+  };
+
+  return (
+    <div className="w-full flex flex-col items-center gap-2">
+      {/* Photo display */}
+      <div className="relative group">
+        <div className="w-24 h-24 rounded-full border-4 border-white shadow-lg overflow-hidden bg-slate-100 flex items-center justify-center">
+          {loadingPhoto ? (
+            <div className="w-6 h-6 border-2 border-slate-300 border-t-slate-600 rounded-full animate-spin" />
+          ) : photoUrl ? (
+            <img src={photoUrl} alt="Candidate" className="w-full h-full object-cover" />
+          ) : (
+            <User size={36} className="text-slate-300" />
+          )}
+        </div>
+        {photoUrl && (
+          <button
+            onClick={handleRemove}
+            className="absolute -top-1 -right-1 w-6 h-6 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center shadow-md opacity-0 group-hover:opacity-100 transition-opacity"
+            title="Remove photo"
+          >
+            <X size={11} />
+          </button>
+        )}
+      </div>
+
+      <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center">Candidate Photo</p>
+
+      <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-black text-white rounded-full text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all shadow-sm active:scale-95">
+        <UploadCloud size={11} />
+        {photoUrl ? 'Change' : 'Upload'}
+        <input ref={fileRef} type="file" className="hidden" accept="image/jpeg,image/png,image/webp" onChange={onFileSelect} />
+      </label>
+
+      {showCropper && rawSrc && createPortal(
+        <div className="fixed inset-0 z-[99999] bg-black/80 flex flex-col items-center justify-center p-4">
+          <div className="bg-white rounded-2xl overflow-hidden shadow-2xl w-full max-w-sm">
+            <div className="px-5 py-4 border-b flex items-center justify-between">
+              <p className="font-black text-slate-800 text-sm uppercase tracking-tight">Crop Photo</p>
+              <button onClick={() => { setShowCropper(false); setRawSrc(null); }} className="p-1 hover:bg-slate-100 rounded-full">
+                <X size={16} className="text-slate-500" />
+              </button>
+            </div>
+            <div className="relative" style={{ height: 300, background: '#111' }}>
+              <Cropper
+                image={rawSrc}
+                crop={crop}
+                zoom={zoom}
+                aspect={1}
+                cropShape="round"
+                showGrid={false}
+                onCropChange={setCrop}
+                onZoomChange={setZoom}
+                onCropComplete={onCropComplete}
+              />
+            </div>
+            <div className="px-5 py-3">
+              <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Zoom</label>
+              <input
+                type="range"
+                min={1} max={3} step={0.05}
+                value={zoom}
+                onChange={(e) => setZoom(Number(e.target.value))}
+                className="w-full accent-slate-900 mt-1"
+              />
+            </div>
+            <div className="px-5 pb-5 flex justify-end gap-2">
+              <button onClick={() => { setShowCropper(false); setRawSrc(null); }} className="px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-xl border border-slate-200 transition-all">
+                Cancel
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={uploading}
+                className="px-5 py-2 bg-slate-900 hover:bg-black text-white text-sm font-black rounded-xl shadow-md disabled:opacity-50 flex items-center gap-2 transition-all active:scale-95"
+              >
+                {uploading ? <><div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />Saving...</> : 'Save Photo'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+};
+
+const DocumentManager = ({ leadId, leadName, leadEmail, leadCode, isAdminTier, onStatsUpdate, isOverseas }) => {
   const [data, setData] = useState({ requirements: [], uploads: [] });
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [previewFile, setPreviewFile] = useState(null);
-  const [customUploadGroup, setCustomUploadGroup] = useState(null);
-  const [expandedGroups, setExpandedGroups] = useState({});
-  const [activeCategoryTab, setActiveCategoryTab] = useState("Personal ID");
-
+  const [showAddModal, setShowAddModal] = useState(false);
   const fetchDocs = async () => {
     try {
       const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/document-requirements`, {
@@ -1980,11 +2558,11 @@ const DocumentManager = ({ leadId, isAdminTier, onStatsUpdate }) => {
 
         // Calculate stats for percentage circle
         const total = json.requirements.length;
-        const uploadedCount = json.requirements.filter(req => 
+        const uploadedCount = json.requirements.filter(req =>
           json.uploads.some(u => u.requirement_id === req.id)
         ).length;
         const percentage = total > 0 ? (uploadedCount / total) * 100 : 0;
-        
+
         if (onStatsUpdate) {
           onStatsUpdate({ total, uploaded: uploadedCount, percentage });
         }
@@ -2137,189 +2715,135 @@ const DocumentManager = ({ leadId, isAdminTier, onStatsUpdate }) => {
       id: `extra-${u.id}`,
       req: { document_name: u.document_name, is_mandatory: 0, level: 'Ad-hoc' },
       upload: u,
-      onCheck: () => {},
+      onCheck: () => { },
       uploading: uploading === u.document_name
     }))
   ];
 
-  // Group allDocs by category
-  const groupedDocs = CATEGORIES.reduce((acc, cat) => {
-    acc[cat.name] = [];
-    return acc;
-  }, {});
-
-  const filteredDocs = allDocs.filter(doc => 
+  const filteredDocs = allDocs.filter(doc =>
     doc.req.document_name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  filteredDocs.forEach(doc => {
-    const cat = categorizeDocument(doc.req.document_name);
-    if (groupedDocs[cat]) {
-      groupedDocs[cat].push(doc);
-    } else {
-      groupedDocs["Other Documents"].push(doc);
-    }
-  });
-
   if (loading) return <div className="p-10 text-center text-xs text-slate-400 uppercase font-black tracking-widest animate-pulse">Checking checklist...</div>;
 
+  const uploadedDocs = filteredDocs.filter(d => d.upload);
+  const pendingDocs = filteredDocs.filter(d => !d.upload);
+  const activeDocs = [...uploadedDocs, ...pendingDocs];
+
   return (
-    <div className="p-6 pt-0 space-y-6">
-      {/* Search & Custom Upload */}
-      <div className="flex flex-col md:flex-row gap-4 items-center justify-between px-2">
-        <div className="relative w-full md:max-w-xs">
-          <input 
+    <div className="p-4 pt-2">
+      {/* Header: Search & Add Document */}
+      <div className="flex items-center justify-between gap-3 mb-6 px-1">
+        <div className="relative flex-1 max-w-xs">
+          <input
             type="text"
             placeholder="Search documents..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 text-xs border border-slate-200 rounded-xl outline-none focus:border-slate-400 bg-slate-50/50 font-medium transition-all"
+            className="w-full pl-9 pr-4 py-2 text-xs border border-slate-200 rounded-xl outline-none focus:border-slate-400 bg-slate-50/50 font-medium transition-all"
           />
-          <FileText className="absolute left-3 top-3 text-slate-400" size={14} />
+          <FileText className="absolute left-3 top-2.5 text-slate-400" size={13} />
         </div>
-        
-        <button 
-          onClick={() => setCustomUploadGroup(activeCategoryTab || "Other Documents")}
-          className="flex items-center gap-2 px-6 py-2.5 bg-slate-900 hover:bg-black text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-md active:scale-95"
+        <button
+          onClick={() => setShowAddModal(true)}
+          className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-black text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-md active:scale-95 shrink-0"
         >
-          <Plus size={14} />
-          Upload Custom File
+          <Plus size={13} /> Add Documents
         </button>
       </div>
 
-      {/* Premium Wrapped Categories Tabs (all visible on screen without scroll) */}
-      <div className="flex flex-wrap gap-2 pb-3 pt-1">
-        {CATEGORIES.map(cat => {
-          const isActive = activeCategoryTab === cat.name;
-          const CatIcon = cat.icon;
-          const docs = groupedDocs[cat.name] || [];
-          const uploadedCount = docs.filter(d => d.upload).length;
-          
-          let badgeText = "";
-          let badgeColorClass = "";
-          
-          if (docs.length > 0) {
-            if (uploadedCount === docs.length) {
-              badgeText = "100%";
-              badgeColorClass = isActive
-                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                : "bg-emerald-50 text-emerald-600 border-emerald-100";
-            } else {
-              badgeText = `${uploadedCount}/${docs.length}`;
-              badgeColorClass = isActive 
-                ? "bg-white/60 text-current border-white/40" 
-                : "bg-slate-50 text-slate-400 border-slate-100";
-            }
-          } else {
-            badgeText = "0";
-            badgeColorClass = "bg-slate-50 text-slate-400 border-slate-100";
-          }
-          
-            return (
-              <button
-                key={cat.name}
-                type="button"
-                onClick={() => setActiveCategoryTab(cat.name)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider transition-all duration-300 whitespace-nowrap shrink-0 ${
-                  isActive 
-                    ? `${cat.color} border-current ring-1 ring-current/15 shadow-sm`
-                    : 'bg-white hover:bg-slate-50 text-slate-500 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <CatIcon size={13} className="shrink-0" />
-                <span>{cat.name}</span>
-                <span className={`text-[9px] font-bold px-1.5 py-0.25 rounded-lg border transition-all ${badgeColorClass}`}>
-                  {badgeText}
-                </span>
-              </button>
-            );
-        })}
-      </div>
+      {/* MAIN SPLIT LAYOUT */}
+      <div className="flex gap-4">
+        {/* LEFT PANEL: Photo + Upload Zone */}
+        <div className="w-52 shrink-0">
+          <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/60 flex flex-col items-center justify-center p-6 text-center gap-5 sticky top-0" style={{ minHeight: '260px' }}>
+            {/* Candidate Photo Uploader */}
+            <CandidatePhotoUploader leadId={leadId} />
 
-      {/* Targeted Unified Table for Candidate Documents */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden animate-in fade-in duration-200">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase font-bold border-b sticky top-0 bg-white z-10">
-              <tr className="text-[9px] uppercase text-slate-500 font-black tracking-widest">
-                <th className="py-2 px-4 w-[35%] pl-6">Document Details</th>
-                <th className="py-2 px-4 w-[15%] text-center">Handed Over</th>
-                <th className="py-2 px-4 w-[15%]">Type</th>
-                <th className="py-2 px-4 w-[15%] text-center">Status</th>
-                <th className="py-2 px-4 w-[20%] text-right pr-6">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(() => {
-                const docs = groupedDocs[activeCategoryTab] || [];
-                if (docs.length === 0) {
-                  return (
-                    <tr className="bg-white">
-                      <td colSpan={5} className="p-12 text-center bg-slate-50/10">
-                        <div className="flex flex-col items-center justify-center text-slate-400 gap-2">
-                          <FolderOpen className="text-slate-300" size={32} />
-                          <span className="text-xs font-black uppercase tracking-wider text-slate-400 mt-2">No Requirements</span>
-                          <p className="text-[10px] text-slate-400 font-medium max-w-xs leading-relaxed uppercase tracking-wide">
-                            No document requirements have been mapped to this lead under "{activeCategoryTab}" yet.
-                          </p>
-                          <button
-                            onClick={() => setCustomUploadGroup(activeCategoryTab)}
-                            className="mt-3 px-4 py-2.5 bg-slate-900 hover:bg-black text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all shadow-md active:scale-95"
-                          >
-                            Upload Custom File
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                }
-                
-                return (
-                  <>
-                    {docs.map(doc => (
-                      <DocRow 
-                        key={doc.id} 
-                        req={doc.req} 
-                        upload={doc.upload} 
-                        onUpload={handleUpload}
-                        onDelete={deleteDoc}
-                        onCheck={doc.onCheck}
-                        uploading={doc.uploading}
-                        isAdminTier={isAdminTier}
-                        onPreview={setPreviewFile}
-                      />
-                    ))}
-                    {/* localized inline add button for clean alignment when category has documents */}
-                    <tr className="bg-white hover:bg-slate-50/20">
-                      <td colSpan={5} className="p-3 text-right pr-6 bg-slate-50/5 border-t border-slate-100">
-                        <button
-                          onClick={() => setCustomUploadGroup(activeCategoryTab)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border border-slate-200 hover:border-slate-300 shadow-sm"
-                        >
-                          <Plus size={12} /> Add Extra Document
-                        </button>
-                      </td>
-                    </tr>
-                  </>
-                );
-              })()}
-            </tbody>
-          </table>
+            <div className="w-full border-t border-slate-200" />
+
+            {/* Document Upload */}
+            <div className="flex flex-col items-center gap-3">
+              <div className="w-10 h-10 rounded-xl border-2 border-dashed border-slate-300 bg-white flex items-center justify-center text-slate-400">
+                <UploadCloud size={18} />
+              </div>
+              <p className="text-[9px] font-black text-slate-500 uppercase tracking-wider leading-tight">
+                Documents<br /><span className="text-red-500">Color Scan Only</span>
+              </p>
+              <button
+                onClick={() => setShowAddModal(true)}
+                className="flex items-center gap-1.5 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-full text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all shadow-md active:scale-95"
+              >
+                <UploadCloud size={11} />
+                Upload
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT PANEL: Document List */}
+        <div className="flex-1 min-w-0">
+          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2 pl-1">Uploaded Files</p>
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+            {activeDocs.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-14 text-slate-300">
+                <FolderOpen size={32} className="mb-2" />
+                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">No Documents Yet</p>
+                <button
+                  onClick={() => setShowAddModal(true)}
+                  className="mt-3 px-4 py-2 bg-slate-900 hover:bg-black text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all shadow-sm"
+                >
+                  Upload First File
+                </button>
+              </div>
+            ) : (
+              activeDocs.map(doc => (
+                <DocRow
+                  key={doc.id}
+                  req={doc.req}
+                  upload={doc.upload}
+                  onUpload={handleUpload}
+                  onDelete={deleteDoc}
+                  onCheck={doc.onCheck}
+                  uploading={doc.uploading}
+                  isAdminTier={isAdminTier}
+                  onPreview={setPreviewFile}
+                  isOverseas={isOverseas}
+                  leadId={leadId}
+                />
+              ))
+            )}
+            {/* Bottom inline custom upload link */}
+            {activeDocs.length > 0 && (
+              <div className="px-4 py-2.5 border-t border-slate-50 flex justify-end bg-slate-50/30">
+                <button
+                  onClick={() => setShowAddModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-500 rounded-xl text-[10px] font-black uppercase tracking-widest border border-slate-200 transition-all shadow-sm"
+                >
+                  <Plus size={11} /> Add Document
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
       {previewFile && (
-        <FilePreviewModal 
-          file={previewFile} 
-          onClose={() => setPreviewFile(null)} 
+        <FilePreviewModal
+          file={previewFile}
+          onClose={() => setPreviewFile(null)}
         />
       )}
 
-      {customUploadGroup && (
-        <CustomUploadModal 
-          category={customUploadGroup}
-          onClose={() => setCustomUploadGroup(null)}
-          onUpload={handleCustomUpload}
+      {showAddModal && (
+        <AddDocumentsModal
+          category="General"
+          leadId={leadId}
+          leadName={leadName}
+          leadEmail={leadEmail}
+          leadCode={leadCode}
+          onClose={() => setShowAddModal(false)}
+          onSuccess={fetchDocs}
         />
       )}
     </div>

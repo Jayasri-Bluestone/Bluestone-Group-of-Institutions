@@ -4,6 +4,7 @@
 import { BrowserRouter as Router, Routes, Route, useLocation, Navigate, Outlet, useParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { Toaster } from 'react-hot-toast';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // --- MAIN COMPONENTS ---
 import { Navbar } from './components/Navbar';
@@ -52,6 +53,8 @@ import Dashboard from './components/Admin Panel/Sidebar/Dashboard';
 import BGILeads from './components/Admin Panel/Sidebar/BGILeads';
 import LeadDetails from './components/Admin Panel/Sidebar/LeadDetails';
 import UserManagement from './components/Admin Panel/Sidebar/UserManagement';
+import StaffManagement from './components/Admin Panel/Sidebar/StaffManagement';
+import MediaManagement from './components/Admin Panel/Sidebar/MediaManagement';
 import MasterManagement from './components/Admin Panel/Sidebar/MasterManagement';
 import LiveFeedManager from './components/Admin Panel/Layout/Notification';
 import LiveFeedCalendar from './components/Admin Panel/Layout/LiveFeedCalendar';
@@ -60,6 +63,8 @@ import Profile from './components/Admin Panel/Sidebar/Profile';
 import UserEfficiency from './components/Admin Panel/Sidebar/UserEfficiency';
 import DeletedLeads from './components/Admin Panel/Sidebar/DeletedLeads';
 import CountryDetails from './components/Admin Panel/Sidebar/CountryDetails';
+import UserLocationTracking from './components/Admin Panel/Sidebar/UserLocationTracking';
+import OverseasPipeline from './components/Admin Panel/Sidebar/OverseasPipeline';
 
 import { RequireAuth, RequireTier, RequireStaffWithMultipleDomains } from './components/RequireAuth';
 
@@ -136,6 +141,15 @@ const PublicLayout = () => (
     <Footer />
   </div>
 );
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      staleTime: 5 * 60 * 1000, // 5 minutes cache by default
+    },
+  },
+});
 
 export default function App() {
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -224,7 +238,8 @@ export default function App() {
   }
 
   return (
-    <Router>
+    <QueryClientProvider client={queryClient}>
+      <Router>
       <ScrollToTop />
       <Toaster
         position="top-center"
@@ -284,7 +299,7 @@ export default function App() {
           <Route path="/language-hub" element={<LanguageHub />} />
           <Route path="/business-ideas" element={<BusinessIdeas />} />
           <Route path="/other-services" element={<OtherServices />} />
-          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+          <Route path="/bgoi-privacy-policy" element={<PrivacyPolicy />} />
         </Route>
 
         {/* --- 2. AUTHENTICATION PAGES --- */}
@@ -326,6 +341,7 @@ export default function App() {
           <Route element={<RequireAuth isAuthenticated={auth.isAuthenticated} />}>
             <Route element={<Layout user={auth.user} onLogout={handleLogout} onUpdateUser={(u) => setAuth({ isAuthenticated: true, user: u })} />}>
               <Route path="dashboard" element={<Dashboard user={auth.user} />} />
+              <Route path="overseas-pipeline" element={<OverseasPipeline user={auth.user} />} />
               <Route path="profile" element={<Profile user={auth.user} onUpdateUser={(u) => setAuth({ isAuthenticated: true, user: u })} />} />
               <Route path="domain/:slug" element={<DomainResolver user={auth.user} />} />
               <Route path="domain/:slug/lead/:leadId" element={<LeadDetailsResolver user={auth.user} />} />
@@ -341,13 +357,16 @@ export default function App() {
               <Route element={<RequireTier user={auth.user} allowedTiers={['ADMIN', 'SUPER_ADMIN']} />}>
                 <Route path="live-feed" element={<LiveFeedManager user={auth.user} />} />
                 <Route path="user-management" element={<UserManagement user={auth.user} />} />
+                <Route path="media" element={<MediaManagement user={auth.user} />} />
               </Route>
 
               {/* SuperAdmin ONLY Routes */}
               <Route element={<RequireTier user={auth.user} allowedTiers={['SUPER_ADMIN']} />}>
+                <Route path="staff-management" element={<StaffManagement user={auth.user} />} />
                 <Route path="master" element={<MasterManagement user={auth.user} />} />
                 <Route path="efficiency" element={<UserEfficiency user={auth.user} />} />
                 <Route path="deleted-enquiries" element={<DeletedLeads user={auth.user} />} />
+                <Route path="location-tracking" element={<UserLocationTracking user={auth.user} />} />
               </Route>
 
 
@@ -362,5 +381,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/portal" replace />} />
       </Routes>
     </Router>
+    </QueryClientProvider>
   );
 }

@@ -15,7 +15,9 @@ import SEO from './SEO';
 
 export function Contact() {
   const [formData, setFormData] = useState({
-    name: '',
+    firstName: '',
+    lastName: '',
+    passportNumber: '',
     email: '',
     phone: '',
     message: '',
@@ -34,10 +36,15 @@ export function Contact() {
     let newErrors = {};
 
     // Name: Required, min 2 chars
-    if (!formData.name.trim()) {
-      newErrors.name = "Full name is required";
-    } else if (formData.name.trim().length < 2) {
-      newErrors.name = "Name must be at least 2 characters";
+    if (!formData.firstName.trim()) {
+      newErrors.firstName = "First name is required";
+    }
+    if (!formData.lastName.trim()) {
+      newErrors.lastName = "Last name is required";
+    }
+
+    if (formData.domain && formData.domain.toLowerCase().includes('overseas') && !formData.passportNumber.trim()) {
+      newErrors.passportNumber = "Passport number is required";
     }
 
     // Phone: Required, basic numeric check (adjust regex for your region)
@@ -94,7 +101,15 @@ export function Contact() {
     const loadingToast = toast.loading("Sending your inquiry...");
 
     try {
-      const payload = { ...formData };
+      const payload = { 
+        ...formData,
+        name: `${formData.firstName} ${formData.lastName}`.trim(),
+        passport_number: formData.passportNumber
+      };
+      
+      delete payload.firstName;
+      delete payload.lastName;
+      delete payload.passportNumber;
 
       const response = await fetch(`${API_BASE_URL_PORTAL}/api/contact`, {
         method: 'POST',
@@ -108,7 +123,9 @@ export function Contact() {
         toast.success("Inquiry sent successfully!", { id: loadingToast });
 
         setFormData({
-          name: '',
+          firstName: '',
+          lastName: '',
+          passportNumber: '',
           email: '',
           phone: '',
           message: '',
@@ -192,21 +209,37 @@ export function Contact() {
             <motion.div className="bg-slate-50 rounded-[2.5rem] p-8 md:p-12 border border-slate-100 shadow-xl">
               <form onSubmit={handleSubmit} className="space-y-6">
 
-                {/* Name & Phone Row */}
+                {/* Name Row */}
                 <div className="grid md:grid-cols-2 gap-6">
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Full Name *</label>
+                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">First Name *</label>
                     <Input
-                      className={`h-14 rounded-xl border-slate-200 focus:ring-2 ${errors.name ? 'border-red-500 bg-red-50/30' : ''}`}
-                      value={formData.name}
+                      className={`h-14 rounded-xl border-slate-200 focus:ring-2 ${errors.firstName ? 'border-red-500 bg-red-50/30' : ''}`}
+                      value={formData.firstName}
                       onChange={(e) => {
-                        setFormData({ ...formData, name: e.target.value });
-                        if (errors.name) setErrors(prev => ({ ...prev, name: null }));
+                        setFormData({ ...formData, firstName: e.target.value });
+                        if (errors.firstName) setErrors(prev => ({ ...prev, firstName: null }));
                       }}
                     />
-                    {errors.name && <p className="text-[10px] text-red-500 font-bold ml-1 flex items-center gap-1"><AlertCircle size={12} /> {errors.name}</p>}
+                    {errors.firstName && <p className="text-[10px] text-red-500 font-bold ml-1 flex items-center gap-1"><AlertCircle size={12} /> {errors.firstName}</p>}
                   </div>
 
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Last Name *</label>
+                    <Input
+                      className={`h-14 rounded-xl border-slate-200 focus:ring-2 ${errors.lastName ? 'border-red-500 bg-red-50/30' : ''}`}
+                      value={formData.lastName}
+                      onChange={(e) => {
+                        setFormData({ ...formData, lastName: e.target.value });
+                        if (errors.lastName) setErrors(prev => ({ ...prev, lastName: null }));
+                      }}
+                    />
+                    {errors.lastName && <p className="text-[10px] text-red-500 font-bold ml-1 flex items-center gap-1"><AlertCircle size={12} /> {errors.lastName}</p>}
+                  </div>
+                </div>
+
+                {/* Phone & Conditional Passport Row */}
+                <div className={`grid ${formData.domain && formData.domain.toLowerCase().includes('overseas') ? 'md:grid-cols-2' : 'md:grid-cols-1'} gap-6`}>
                   <div className="space-y-2">
                     <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Phone Number *</label>
                     <Input
@@ -220,6 +253,21 @@ export function Contact() {
                     />
                     {errors.phone && <p className="text-[10px] text-red-500 font-bold ml-1 flex items-center gap-1"><AlertCircle size={12} /> {errors.phone}</p>}
                   </div>
+
+                  {formData.domain && formData.domain.toLowerCase().includes('overseas') && (
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Passport Number *</label>
+                      <Input
+                        className={`h-14 rounded-xl border-slate-200 ${errors.passportNumber ? 'border-red-500 bg-red-50/30' : ''}`}
+                        value={formData.passportNumber}
+                        onChange={(e) => {
+                          setFormData({ ...formData, passportNumber: e.target.value });
+                          if (errors.passportNumber) setErrors(prev => ({ ...prev, passportNumber: null }));
+                        }}
+                      />
+                      {errors.passportNumber && <p className="text-[10px] text-red-500 font-bold ml-1 flex items-center gap-1"><AlertCircle size={12} /> {errors.passportNumber}</p>}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid md:grid-cols-3 gap-6">

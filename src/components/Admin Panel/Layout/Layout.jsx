@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
+import { useQueryClient } from "@tanstack/react-query";
 import Logo from "../../../assets/BGOI Logo.png"
 import {
   LayoutDashboard,
@@ -30,6 +31,8 @@ import {
   BarChart2,
   History,
   Settings,
+  MapPin,
+  UserCog,
 } from "lucide-react";
 import {
   FaGraduationCap,
@@ -50,15 +53,18 @@ import * as RiIcons from "react-icons/ri";
 import * as BiIcons from "react-icons/bi";
 import * as XLSX from "xlsx";
 import { API_BASE_URL_PORTAL } from "../../../apiConfig";
+import { parseAsIST } from "../../../utils/timeUtils";
 import ExcelImportModal from "../Sidebar/ExcelImportModal";
 
 const SETTINGS_PATHS = [
   "/portal/country-details",
   "/portal/user-management",
+  "/portal/staff-management",
   "/portal/live-feed",
   "/portal/master",
   "/portal/efficiency",
-  "/portal/deleted-enquiries"
+  "/portal/deleted-enquiries",
+  "/portal/location-tracking"
 ];
 
 const Layout = ({ user, onLogout, onUpdateUser }) => {
@@ -328,6 +334,8 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
   const [menuRefreshNonce, setMenuRefreshNonce] = useState(0);
   const sessionExpiredRef = useRef(false);
   const lastInteractionRef = useRef(0);
+  const idleLogoutTimerRef = useRef(null);
+  const idleTimeoutMs = 5 * 60 * 1000;
   const INTERACTION_THROTTLE_MS = 60000; // 1 minute (matching inactivity swiper)
   const SESSION_CHECK_MS = 60000;
   // Data States
@@ -344,6 +352,36 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     const timer = setInterval(checkSessionExpiry, SESSION_CHECK_MS);
     return () => clearInterval(timer);
   }, []);
+
+  const resetIdleLogoutTimer = () => {
+    if (idleLogoutTimerRef.current) {
+      clearTimeout(idleLogoutTimerRef.current);
+    }
+
+    idleLogoutTimerRef.current = setTimeout(() => {
+      if (sessionExpiredRef.current) return;
+      sessionExpiredRef.current = true;
+      toast.error("You were logged out due to inactivity.");
+      onLogout?.();
+    }, idleTimeoutMs);
+  };
+
+  useEffect(() => {
+    const reset = () => {
+      lastInteractionRef.current = Date.now();
+      resetIdleLogoutTimer();
+      trackInteraction();
+    };
+
+    const events = ["mousemove", "keydown", "click", "scroll", "touchstart", "touchmove"];
+    events.forEach((eventName) => window.addEventListener(eventName, reset));
+    resetIdleLogoutTimer();
+
+    return () => {
+      if (idleLogoutTimerRef.current) clearTimeout(idleLogoutTimerRef.current);
+      events.forEach((eventName) => window.removeEventListener(eventName, reset));
+    };
+  }, [onLogout]);
 
   const decodeJwtPayload = (token) => {
     try {
@@ -378,6 +416,39 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     }
   };
 
+  // Hover-Based Prefetching Logic
+  const queryClient = useQueryClient();
+  const prefetchRoute = (path, name) => {
+    try {
+      const token = localStorage.getItem("token");
+      if (!token) return;
+      
+      if (path === "/portal/bgi-leads") {
+        const url = `${API_BASE_URL_PORTAL}/api/bgi/leads?page=1&limit=15&sortBy=created_at&sortOrder=desc`;
+        queryClient.prefetchQuery({
+          queryKey: ['fetchCacheBGI', url],
+          queryFn: async () => {
+            const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+            return { status: r.status, ok: r.ok, json: await r.json().catch(() => ({})) };
+          },
+          staleTime: 5 * 60 * 1000
+        });
+      } else if (path.startsWith("/portal/domain/") && name) {
+        const url = `${API_BASE_URL_PORTAL}/api/leads/domain/${encodeURIComponent(name)}?page=1&limit=15&sortBy=created_at&sortOrder=desc&status=New`;
+        queryClient.prefetchQuery({
+          queryKey: ['fetchCache', url],
+          queryFn: async () => {
+            const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+            return { status: r.status, ok: r.ok, json: await r.json().catch(() => ({})) };
+          },
+          staleTime: 5 * 60 * 1000
+        });
+      }
+    } catch (e) {
+      // Silently fail if prefetching errors out
+    }
+  };
+
   const checkSessionExpiry = () => {
     if (sessionExpiredRef.current) return;
     const token = localStorage.getItem("token");
@@ -398,10 +469,11 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
   const validateForm = () => {
     const errors = {};
     // Name validation
-    if (!enquiryData.student_name.trim()) {
-      errors.student_name = "Candidate name is required";
-    } else if (enquiryData.student_name.length < 3) {
-      errors.student_name = "Name must be at least 3 characters";
+    if (!enquiryData.firstName.trim()) {
+      errors.firstName = "First name is required";
+    }
+    if (!enquiryData.lastName.trim()) {
+      errors.lastName = "Last name is required";
     }
     const phoneRegex = /^\+?[0-9\s-]{7,20}$/;
     if (!enquiryData.phone) {
@@ -449,11 +521,13 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
   const [showUnlockPassword, setShowUnlockPassword] = useState(false);
   const [unlockError, setUnlockError] = useState("");
   const [enquiryData, setEnquiryData] = useState({
-    student_name: "",
+    firstName: "",
+    lastName: "",
+    passport_number: "",
     email: "",
     phone: "",
     domain: "",
-    category: "",        // ✅ ADD THIS
+    category: "",
     source: "",
     interested_in: "",
     remarks: "",
@@ -502,8 +576,8 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
             directDate
               ? directDate
               : raw
-                ? formatLocal(new Date(raw))
-                : "";
+                ? formatLocal(parseAsIST(raw))
+                : "No login records";
           if (key) map[key] = Number(row.count || 0);
         });
         setNotiDateCounts(map);
@@ -872,7 +946,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       visible: isSuperAdmin || Number(user?.show_country_menu) === 1,
     },
     {
-      name: "Staff Management",
+      name: "User Management",
       path: "/portal/user-management",
       icon: { icon: <Users size={20} className="text-blue-600" />, colorClass: "text-blue-600", bgClass: "bg-blue-50", borderClass: "border-blue-600" },
       visible: isAdminTier,
@@ -908,6 +982,28 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
         colorClass: "text-red-500",
         bgClass: "bg-red-50",
         borderClass: "border-red-500"
+      },
+      visible: isSuperAdmin,
+    },
+    {
+      name: "Staff Management",
+      path: "/portal/staff-management",
+      icon: {
+        icon: <UserCog size={20} className="text-violet-600" />,
+        colorClass: "text-violet-600",
+        bgClass: "bg-violet-50",
+        borderClass: "border-violet-600"
+      },
+      visible: isSuperAdmin,
+    },
+    {
+      name: "Location Tracking",
+      path: "/portal/location-tracking",
+      icon: {
+        icon: <MapPin size={20} className="text-teal-600" />,
+        colorClass: "text-teal-600",
+        bgClass: "bg-teal-50",
+        borderClass: "border-teal-600"
       },
       visible: isSuperAdmin,
     },
@@ -1006,6 +1102,8 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     const isStaff = getTier(user) === "STAFF";
     const payload = {
       ...enquiryData,
+      student_name: `${enquiryData.firstName} ${enquiryData.lastName}`.trim(),
+      passport_number: enquiryData.passport_number,
       assigned_to: isStaff ? user.id : null,
       assigned_to_name: isStaff ? user.name : null,
       assigned_by: isStaff ? user.id : null,
@@ -1013,6 +1111,9 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       company_name: user.company_name || null,
       source_type: (user.user_type === 'AGENT' || String(user.role || '').toLowerCase().includes('agent')) ? 'Agent' : (user.user_type === 'FRANCHISE') ? 'Franchise' : 'Own'
     };
+    
+    delete payload.firstName;
+    delete payload.lastName;
 
     try {
       const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads`, {
@@ -1028,7 +1129,9 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
         setShowEnquiry(false);
         // Reset form
         setEnquiryData({
-          student_name: "",
+          firstName: "",
+          lastName: "",
+          passport_number: "",
           email: "",
           phone: "",
           domain: "",
@@ -1188,6 +1291,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                   key={item.path}
                   to={item.path}
                   onClick={triggerMenuRefresh}
+                  onMouseEnter={() => prefetchRoute(item.path, item.name)}
                   className={`flex items-center ${isSidebarOpen ? "gap-4 px-6" : "justify-center px-0"} py-3 transition-all ${location.pathname === item.path ? `${item.icon.bgClass} ${item.icon.colorClass} border-r-4 ${item.icon.borderClass}` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}
                 >
                   <div
@@ -1239,6 +1343,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                         key={sub.path}
                         to={sub.path}
                         onClick={triggerMenuRefresh}
+                        onMouseEnter={() => prefetchRoute(sub.path, sub.name)}
                         className={`block px-3 py-2 rounded-lg text-xs font-bold transition-all ${isSubMenuPathActive(sub.path)
                           ? "bg-red-100 text-red-700"
                           : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
@@ -1263,6 +1368,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                       key={item.path}
                       to={item.path}
                       onClick={triggerMenuRefresh}
+                      onMouseEnter={() => prefetchRoute(item.path, item.name)}
                       className={`flex items-center ${isSidebarOpen ? "gap-4 px-6" : "justify-center px-0"} py-3 transition-all ${location.pathname === item.path ? `${item.icon.bgClass} ${item.icon.colorClass} border-r-4 ${item.icon.borderClass}` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                         }`}
                     >
@@ -1288,6 +1394,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                       key={item.path}
                       to={defaultDomainPath}
                       onClick={triggerMenuRefresh}
+                      onMouseEnter={() => prefetchRoute(defaultDomainPath, item.name)}
                       className={`flex items-center justify-center px-2 py-3 transition-all border-l-4 ${!isSuperAdmin ? 'select-none' : ''} ${isDomainGroupActive ? `${item.icon.bgClass} ${item.icon.colorClass} ${item.icon.borderClass}` : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-transparent"
                         }`}
                       title={item.name}
@@ -1310,6 +1417,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                           setOpenDomainMenus({ [item.path]: true });
                           setIsBgiMenuOpen(false);
                         }}
+                        onMouseEnter={() => prefetchRoute(defaultDomainPath, item.name)}
                         className="flex items-center gap-4 flex-1 text-left"
                       >
                         <div className={isDomainGroupActive ? item.icon.colorClass : "text-slate-400 group-hover:text-slate-600"}>{item.icon.icon}</div>
@@ -1334,6 +1442,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                             key={sub.path}
                             to={sub.path}
                             onClick={triggerMenuRefresh}
+                            onMouseEnter={() => prefetchRoute(sub.path, item.name)}
                             className={`block px-3 py-2 rounded-lg text-xs font-bold transition-all ${isSubMenuPathActive(sub.path)
                               ? "bg-red-100 text-red-700"
                               : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
@@ -1665,7 +1774,7 @@ ${isSelected
                                   By {note.updated_by || note.created_by || "System"}
                                 </span>
                                 <span className="text-[8px] text-slate-400">
-                                  {new Date(note.created_at).toLocaleTimeString(
+                                  {parseAsIST(note.created_at).toLocaleTimeString(
                                     [],
                                     { hour: "2-digit", minute: "2-digit" },
                                   )}
@@ -1999,28 +2108,53 @@ ${isSelected
                 </div>
                 {/* Name and Phone Row */}
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <input
-                      type="text"
-                      placeholder="Candidate Name"
-                      value={enquiryData.student_name}
-                      onChange={(e) => {
-                        setValidationErrors((prev) => ({
-                          ...prev,
-                          student_name: null,
-                        }));
-                        setEnquiryData({
-                          ...enquiryData,
-                          student_name: e.target.value,
-                        });
-                      }}
-                      className={`w-full p-2.5 border rounded-lg text-sm bg-gray-50 ${validationErrors.student_name ? "border-red-500" : ""}`}
-                    />
-                    {validationErrors.student_name && (
-                      <p className="text-[10px] text-red-500 font-bold">
-                        {validationErrors.student_name}
-                      </p>
-                    )}
+                  <div className="flex gap-2 w-full">
+                    <div className="space-y-1 w-1/2">
+                      <input
+                        type="text"
+                        placeholder="First Name"
+                        value={enquiryData.firstName}
+                        onChange={(e) => {
+                          setValidationErrors((prev) => ({
+                            ...prev,
+                            firstName: null,
+                          }));
+                          setEnquiryData({
+                            ...enquiryData,
+                            firstName: e.target.value,
+                          });
+                        }}
+                        className={`w-full p-2.5 border rounded-lg text-sm bg-gray-50 ${validationErrors.firstName ? "border-red-500" : ""}`}
+                      />
+                      {validationErrors.firstName && (
+                        <p className="text-[10px] text-red-500 font-bold">
+                          {validationErrors.firstName}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-1 w-1/2">
+                      <input
+                        type="text"
+                        placeholder="Last Name"
+                        value={enquiryData.lastName}
+                        onChange={(e) => {
+                          setValidationErrors((prev) => ({
+                            ...prev,
+                            lastName: null,
+                          }));
+                          setEnquiryData({
+                            ...enquiryData,
+                            lastName: e.target.value,
+                          });
+                        }}
+                        className={`w-full p-2.5 border rounded-lg text-sm bg-gray-50 ${validationErrors.lastName ? "border-red-500" : ""}`}
+                      />
+                      {validationErrors.lastName && (
+                        <p className="text-[10px] text-red-500 font-bold">
+                          {validationErrors.lastName}
+                        </p>
+                      )}
+                    </div>
                   </div>
                   <div className="space-y-1">
                     <input
@@ -2046,6 +2180,20 @@ ${isSelected
                     )}
                   </div>
                 </div>
+
+                {enquiryData.domain && enquiryData.domain.toLowerCase().includes('overseas') && (
+                  <div className="space-y-1">
+                    <input
+                      type="text"
+                      placeholder="Passport Number (Optional unless Enrolled)"
+                      value={enquiryData.passport_number}
+                      onChange={(e) => {
+                        setEnquiryData({ ...enquiryData, passport_number: e.target.value });
+                      }}
+                      className="w-full p-2.5 border rounded-lg text-sm bg-gray-50"
+                    />
+                  </div>
+                )}
                 {/* Email and Source Row */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">

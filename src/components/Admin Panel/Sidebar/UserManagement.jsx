@@ -13,7 +13,7 @@ import { exportToExcel } from "../../../utils/exportExcel";
 import { formatToLocalDateTime } from "../../../utils/timeUtils";
 import { RiDeleteBin4Fill } from "react-icons/ri";
 import { BiExport } from "react-icons/bi";
-import StaffPersonalDetailsModal from "./StaffPersonalDetailsModal";
+// StaffPersonalDetailsModal moved to StaffManagement page
 
 const getUserTier = (u) => {
   if (u?.tier) return u.tier;
@@ -53,9 +53,7 @@ const UserManagement = ({ user }) => {
   const [userHistory, setUserHistory] = useState([]);
   const [historyUserName, setHistoryUserName] = useState("");
   
-  // PERSONAL DETAILS MODAL STATE
-  const [showPersonalDetailsModal, setShowPersonalDetailsModal] = useState(false);
-  const [selectedStaffForDetails, setSelectedStaffForDetails] = useState({ id: null, name: "" });
+  // Personal details moved to Staff Management page
 
   const [formData, setFormData] = useState({
     employee_id: "",
@@ -72,8 +70,8 @@ const UserManagement = ({ user }) => {
   });
   const AUTO_REFRESH_MS = 300000; // Updated from 30s to 5m to prevent DB exhaust
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const token = localStorage.getItem("token");
       const headers = { Authorization: `Bearer ${token}` };
@@ -94,14 +92,14 @@ const UserManagement = ({ user }) => {
     } catch {
       toast.error("Connection failed");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
   useEffect(() => {
     const timer = setInterval(() => {
-      fetchData();
+      fetchData(true); // Silent refetch in background
     }, AUTO_REFRESH_MS);
     return () => clearInterval(timer);
   }, [fetchData]);
@@ -317,7 +315,7 @@ const UserManagement = ({ user }) => {
       if (res.ok) {
         toast.success("Account created!", { id: loadToast });
         setFormData({ employee_id: "", name: "", email: "", phone: "", domain: "", tier: "STAFF", role: "Staff", designation: "", password: "" });
-        fetchData();
+        fetchData(true);
       } else {
         const errData = await res.json();
         toast.error(errData.msg || "Failed", { id: loadToast });
@@ -348,7 +346,7 @@ const UserManagement = ({ user }) => {
       });
       if (res.ok) {
         if (!suppressToast) toast.success("Staff deleted successfully", { id: loadToast });
-        if (!suppressRefresh) fetchData();
+        if (!suppressRefresh) fetchData(true);
         return true;
       } else {
         const errData = await res.json().catch(() => ({}));
@@ -385,7 +383,7 @@ const UserManagement = ({ user }) => {
       toast.success("Selected accounts deleted", { id: loadToast });
     }
     setSelectedUserIds([]);
-    fetchData();
+    fetchData(true);
   };
 
   const exportUsersExcel = async () => {
@@ -448,7 +446,7 @@ const UserManagement = ({ user }) => {
       });
       if (res.ok) {
         toast.success(`User ${nextStatus === 1 ? "activated" : "deactivated"}`, { id: loadToast });
-        fetchData();
+        fetchData(true);
       } else {
         const errData = await res.json().catch(() => ({}));
         toast.error(errData.msg || "Status update failed", { id: loadToast });
@@ -479,7 +477,7 @@ const UserManagement = ({ user }) => {
       });
       if (res.ok) {
         toast.success(`Permission ${nextStatus === 1 ? "granted" : "revoked"} successfully!`, { id: loadToast });
-        fetchData();
+        fetchData(true);
       } else {
         const errData = await res.json().catch(() => ({}));
         toast.error(errData.msg || "Failed to update permission", { id: loadToast });
@@ -582,7 +580,7 @@ const UserManagement = ({ user }) => {
       if (res.ok) {
         toast.success("Staff updated", { id: loadToast });
         setEditingId(null);
-        fetchData();
+        fetchData(true);
       } else {
         const errData = await res.json().catch(() => ({}));
         toast.error(errData.msg || "Update failed", { id: loadToast });
@@ -1090,8 +1088,6 @@ const UserManagement = ({ user }) => {
                       handleToggleExportCopy={handleToggleExportCopy}
                       handleToggleEditPermission={handleToggleEditPermission}
                       handleToggleCountryMenu={handleToggleCountryMenu}
-                      setShowPersonalDetailsModal={setShowPersonalDetailsModal}
-                      setSelectedStaffForDetails={setSelectedStaffForDetails}
                     />
                   )}
                 </tr>
@@ -1144,21 +1140,14 @@ const UserManagement = ({ user }) => {
         </div>
       )}
 
-      {showPersonalDetailsModal && (
-        <StaffPersonalDetailsModal
-          isOpen={showPersonalDetailsModal}
-          onClose={() => setShowPersonalDetailsModal(false)}
-          staffId={selectedStaffForDetails.id}
-          staffName={selectedStaffForDetails.name}
-        />
-      )}
+      {/* Personal details management moved to Staff Management page */}
     </div>
   );
 };
 
 // --- SUB-COMPONENTS ---
 
-const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, fetchUserHistory, handleToggleStatus, isSuperAdmin, handleToggleExportCopy, handleToggleEditPermission, handleToggleCountryMenu, setShowPersonalDetailsModal, setSelectedStaffForDetails }) => {
+const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, fetchUserHistory, handleToggleStatus, isSuperAdmin, handleToggleExportCopy, handleToggleEditPermission, handleToggleCountryMenu }) => {
   if (!staffMember) return null;
   return (
     <>
@@ -1272,18 +1261,7 @@ const DisplayRow = ({ staffMember, setEditingId, setEditFormData, handleDelete, 
       </td>
       <td className="p-4">
         <div className="flex justify-center gap-2">
-          {isSuperAdmin && (
-            <button
-              onClick={() => {
-                setSelectedStaffForDetails({ id: staffMember.id, name: staffMember.name });
-                setShowPersonalDetailsModal(true);
-              }}
-              className="p-2 text-slate-400 hover:text-blue-600"
-              title="Personal Details"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><line x1="19" y1="8" x2="19" y2="14"></line><line x1="22" y1="11" x2="16" y2="11"></line></svg>
-            </button>
-          )}
+          {/* Personal details button moved to Staff Management page */}
           <button
             onClick={async () => {
               const confirmed = await confirmToast(`Edit account for ${staffMember.name}?`, "Edit");

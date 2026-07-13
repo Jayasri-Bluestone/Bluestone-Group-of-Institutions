@@ -15,7 +15,7 @@ export function Footer() {
       { label: 'Contact', href: '/contact' },
       { label: 'Gallery', href: '/gallery' },
       { label: 'Careers', href: '/career' },
-            { label: 'Privacy Policy', href: '/privacy-policy' },
+            { label: 'Privacy Policy', href: '/bgoi-privacy-policy' },
 
     ],
     sectors: [

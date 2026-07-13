@@ -7,5 +7,13 @@ export default defineConfig({
   plugins: [react(),
     tailwindcss(),
   ],
-  
+  server: {
+    proxy: {
+      '/bgoi_portal': {
+        target: 'https://bluestoneinternationalpreschool.com',
+        changeOrigin: true,
+        secure: false,
+      }
+    }
+  }
 })

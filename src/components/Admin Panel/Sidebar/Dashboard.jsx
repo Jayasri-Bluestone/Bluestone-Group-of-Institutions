@@ -1,10 +1,10 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
     Users, PhoneCall, GraduationCap, XCircle,
     AlertCircle,
     Calendar, Filter, RefreshCcw,
-    ChevronUp, ChevronDown, BarChart3, TrendingUp, UserX
+    ChevronUp, ChevronDown, BarChart3, TrendingUp, UserX, CheckCircle2
 } from 'lucide-react';
 import {
     AreaChart,
@@ -30,10 +30,16 @@ const Dashboard = ({ user, onLeadClick }) => {
         totalPending: 0,
         totalInvalid: 0,
         totalDropped: 0,
+        totalProcessed: 0,
+        withCasTeam: 0,
+        totalCompleted: 0,
         todayEnquiry: 0, todayFollowup: 0, todayEnrolled: 0,
         todayPending: 0,
         todayInvalid: 0,
-        todayDropped: 0
+        todayDropped: 0,
+        todayProcessed: 0,
+        todayCasTeam: 0,
+        todayCompleted: 0
     });
     const [todayLeads, setTodayLeads] = useState([]);
     const [statusLeads, setStatusLeads] = useState([]);
@@ -149,6 +155,7 @@ const Dashboard = ({ user, onLeadClick }) => {
             'preschool': 'preschool',
             'startup': 'startup',
         };
+        
         return mapping[normalized] || normalized.replace(/\s+/g, '-');
     };
 
@@ -245,6 +252,7 @@ const Dashboard = ({ user, onLeadClick }) => {
             if (cardType === 'totalEnquiry') navigate(`/portal/bgi/all-enquiry${buildQuery()}`);
             else if (cardType === 'totalFollowup') navigate(`/portal/bgi/lead-status${buildQuery()}`);
             else if (cardType === 'totalEnrolled') navigate(`/portal/bgi/payment-status${buildQuery()}`);
+            else if (cardType === 'totalCompleted') navigate(`/portal/bgi/all-enquiry${buildQuery()}`);
             else if (cardType === 'totalPending') navigate(`/portal/bgi/waiting-confirmation${buildQuery()}`);
             else if (cardType === 'totalInvalid') navigate(`/portal/bgi/invalid-enquiries${buildQuery()}`);
             else if (cardType === 'totalDropped') navigate(`/portal/bgi/dropped-leads${buildQuery()}`);
@@ -253,6 +261,7 @@ const Dashboard = ({ user, onLeadClick }) => {
             let view = 'all';
             if (cardType === 'totalFollowup') view = 'lead-status';
             else if (cardType === 'totalEnrolled') view = 'payment';
+            else if (cardType === 'totalCompleted') view = 'all';
             else if (cardType === 'totalPending') view = 'waiting';
             else if (cardType === 'totalInvalid') view = 'invalid';
             else if (cardType === 'totalDropped') view = 'dropped';
@@ -328,7 +337,7 @@ const Dashboard = ({ user, onLeadClick }) => {
         const fetchStaffList = async () => {
             if (!user) return; 
             try {
-                const domainParam = (isSuperAdmin || hasMultipleDomains) ? globalFilter : (user.domain || 'All');
+                const domainParam = (isSuperAdmin || hasMultipleDomains) ? appliedGlobalFilter : (user.domain || 'All');
                 const sourceParam = sourceTypeFilter !== 'All' ? `&source_type=${encodeURIComponent(sourceTypeFilter)}` : '';
                 const companyParam = companyFilter !== 'All' ? `&company_name=${encodeURIComponent(companyFilter)}` : '';
                 
@@ -342,7 +351,7 @@ const Dashboard = ({ user, onLeadClick }) => {
             }
         };
         fetchStaffList();
-    }, [isSuperAdmin, globalFilter, user, hasMultipleDomains, sourceTypeFilter, companyFilter]);
+    }, [isSuperAdmin, appliedGlobalFilter, user, hasMultipleDomains, sourceTypeFilter, companyFilter]);
 
     const fetchMetric = useCallback(async (timeframe, type, domain, staffId, date, startDate, endDate) => {
         try {
@@ -429,12 +438,18 @@ const Dashboard = ({ user, onLeadClick }) => {
                 totalPending: statsData.totals.pending,
                 totalInvalid: statsData.totals.invalid,
                 totalDropped: statsData.totals.dropped || 0,
+                totalProcessed: statsData.totals.processed || 0,
+                withCasTeam: statsData.totals.cas_team || 0,
+                totalCompleted: statsData.totals.completed || 0,
                 todayEnquiry: statsData.periods.enquiry,
                 todayFollowup: statsData.periods.followup,
                 todayEnrolled: statsData.periods.enrolled,
                 todayPending: statsData.periods.pending,
                 todayInvalid: statsData.periods.invalid,
                 todayDropped: statsData.periods.dropped || 0,
+                todayProcessed: statsData.periods.processed || 0,
+                todayCasTeam: statsData.periods.cas_team || 0,
+                todayCompleted: statsData.periods.completed || 0,
             });
 
             const listParams = new URLSearchParams({
@@ -606,7 +621,7 @@ const Dashboard = ({ user, onLeadClick }) => {
         if (trendRange !== 'custom') {
             handleApplyFilters();
         }
-    }, [trendRange, trendHistoryDate, selectedStaffId, globalFilter, sourceTypeFilter, companyFilter]);
+    }, [trendRange, trendHistoryDate, selectedStaffId, sourceTypeFilter, companyFilter]);
 
     useEffect(() => {
         refreshDashboardData(false);
@@ -686,6 +701,9 @@ const Dashboard = ({ user, onLeadClick }) => {
             </div>
         </button>
     );
+
+    const activeDomainStr = appliedGlobalFilter === 'All' ? (isSuperAdmin ? 'OVERALL' : (user.domain || 'All')) : appliedGlobalFilter;
+    const isOverseasActive = typeof activeDomainStr === 'string' && activeDomainStr.toLowerCase().includes('overseas');
 
     return (
         <>
@@ -902,64 +920,109 @@ const Dashboard = ({ user, onLeadClick }) => {
                 {isStatsExpanded && (
                     <div className={`space-y-6 animate-in fade-in zoom-in-95 duration-300 ${isRefreshing ? 'opacity-60 pointer-events-none' : ''}`}>
                         {/* Tier 1: Life-time Totals (Large) */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
-                            <StatCard title="Total Enquiry" value={stats.totalEnquiry} icon={<Users size={24} />} color="bg-gradient-to-br from-rose-700 to-rose-500" onClick={() => handleCardClick('totalEnquiry')} />
-                            <StatCard title="Total Confirmed Leads" value={stats.totalFollowup} icon={<PhoneCall size={24} />} color="bg-gradient-to-br from-orange-600 to-amber-500" onClick={() => handleCardClick('totalFollowup')} />
-                            <StatCard title="Total Enrolled" value={stats.totalEnrolled} icon={<GraduationCap size={24} />} color="bg-gradient-to-br from-emerald-700 to-emerald-500" onClick={() => handleCardClick('totalEnrolled')} />
-                            <StatCard title="Total Pendings" value={stats.totalPending} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-slate-800 to-slate-600" onClick={() => handleCardClick('totalPending')} />
-                            <StatCard title="Total Dropped" value={stats.totalDropped} icon={<UserX size={24} />} color="bg-gradient-to-br from-indigo-700 to-indigo-500" onClick={() => handleCardClick('totalDropped')} />
-                            <StatCard title="Total Invalid" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
-                        </div>
+                        {isOverseasActive ? (
+                            <>
+                                <div className="flex items-center gap-3 border-b border-slate-200 pb-2 mb-4">
+                                    <GraduationCap size={18} className="text-emerald-600" />
+                                    <h4 className="text-sm font-black text-slate-700 uppercase tracking-widest">Application & Visa Processing (Post-Enrollment)</h4>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+                                    <StatCard title="Total Application" value={stats.totalEnrolled} icon={<GraduationCap size={24} />} color="bg-gradient-to-br from-emerald-700 to-emerald-500" onClick={() => handleCardClick('totalEnrolled')} />
+                                    <StatCard title="Total Processed" value={stats.totalProcessed} icon={<TrendingUp size={24} />} color="bg-gradient-to-br from-blue-700 to-blue-500" onClick={() => {}} />
+                                    <StatCard title="With CAS Team" value={stats.withCasTeam} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-purple-700 to-purple-500" onClick={() => {}} />
+                                    <StatCard title="Completed" value={stats.totalCompleted} icon={<CheckCircle2 size={24} />} color="bg-gradient-to-br from-amber-700 to-amber-500" onClick={() => handleCardClick('totalCompleted')} />
+                                </div>
+                                
+                                <div className="flex items-center gap-3 border-b border-slate-200 pb-2 mb-4 mt-6">
+                                    <Users size={18} className="text-rose-600" />
+                                    <h4 className="text-sm font-black text-slate-700 uppercase tracking-widest">Lead Generation & Enquiry Flow</h4>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
+                                    <StatCard title="Total Enquiry" value={stats.totalEnquiry} icon={<Users size={24} />} color="bg-gradient-to-br from-rose-700 to-rose-500" onClick={() => handleCardClick('totalEnquiry')} />
+                                    <StatCard title="Total Confirmed Leads" value={stats.totalFollowup} icon={<PhoneCall size={24} />} color="bg-gradient-to-br from-orange-600 to-amber-500" onClick={() => handleCardClick('totalFollowup')} />
+                                    <StatCard title="Total Pendings" value={stats.totalPending} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-slate-800 to-slate-600" onClick={() => handleCardClick('totalPending')} />
+                                    <StatCard title="Total Dropped" value={stats.totalDropped} icon={<UserX size={24} />} color="bg-gradient-to-br from-indigo-700 to-indigo-500" onClick={() => handleCardClick('totalDropped')} />
+                                    <StatCard title="Total Invalid" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
+                                </div>
+                            </>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
+                                <StatCard title="Total Enquiry" value={stats.totalEnquiry} icon={<Users size={24} />} color="bg-gradient-to-br from-rose-700 to-rose-500" onClick={() => handleCardClick('totalEnquiry')} />
+                                <StatCard title="Total Confirmed Leads" value={stats.totalFollowup} icon={<PhoneCall size={24} />} color="bg-gradient-to-br from-orange-600 to-amber-500" onClick={() => handleCardClick('totalFollowup')} />
+                                <StatCard title="Total Enrolled" value={stats.totalEnrolled} icon={<GraduationCap size={24} />} color="bg-gradient-to-br from-emerald-700 to-emerald-500" onClick={() => handleCardClick('totalEnrolled')} />
+                                <StatCard title="Total Pendings" value={stats.totalPending} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-slate-800 to-slate-600" onClick={() => handleCardClick('totalPending')} />
+                                <StatCard title="Total Dropped" value={stats.totalDropped} icon={<UserX size={24} />} color="bg-gradient-to-br from-indigo-700 to-indigo-500" onClick={() => handleCardClick('totalDropped')} />
+                                <StatCard title="Total Invalid" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
+                            </div>
+                        )}
 
                         {/* Tier 2: Period Snapshot (Large) */}
                         <div className="flex items-center gap-3 border-t border-slate-100 pt-4">
                             <TrendingUp size={16} className="text-blue-500" />
                             <h4 className="text-[10px] font-black text-blue-500 uppercase tracking-widest">Period Performance ({trendRange})</h4>
                         </div>
-                        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
-                            <MiniStatCard
-                                title="Enquiries"
-                                value={stats.todayEnquiry}
-                                color="text-red-600"
-                                bgColor="bg-red-100"
-                                onClick={() => handleCardClick('totalEnquiry', true)}
-                            />
-                            <MiniStatCard
-                                title="Confirmed Leads"
-                                value={stats.todayFollowup}
-                                color="text-orange-600"
-                                bgColor="bg-orange-100"
-                                onClick={() => handleCardClick('totalFollowup', true)}
-                            />
-                            <MiniStatCard
-                                title="Enrolled"
-                                value={stats.todayEnrolled}
-                                color="text-emerald-600"
-                                bgColor="bg-emerald-100"
-                                onClick={() => handleCardClick('totalEnrolled', true)}
-                            />
-                            <MiniStatCard
-                                title="Pendings"
-                                value={stats.todayPending}
-                                color="text-slate-700"
-                                bgColor="bg-slate-200"
-                                onClick={() => handleCardClick('totalPending', true)}
-                            />
-                            <MiniStatCard
-                                title="Dropped"
-                                value={stats.todayDropped}
-                                color="text-indigo-600"
-                                bgColor="bg-indigo-100"
-                                onClick={() => handleCardClick('totalDropped', true)}
-                            />
-                            <MiniStatCard
-                                title="Invalid"
-                                value={stats.todayInvalid}
-                                color="text-rose-700"
-                                bgColor="bg-rose-100"
-                                onClick={() => handleCardClick('totalInvalid', true)}
-                            />
-                        </div>
+                        {isOverseasActive ? (
+                            <>
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+                                    <MiniStatCard title="Application" value={stats.todayEnrolled} color="text-emerald-600" bgColor="bg-emerald-100" onClick={() => handleCardClick('totalEnrolled', true)} />
+                                    <MiniStatCard title="Processed" value={stats.todayProcessed} color="text-blue-600" bgColor="bg-blue-100" onClick={() => {}} />
+                                    <MiniStatCard title="With CAS Team" value={stats.todayCasTeam} color="text-purple-600" bgColor="bg-purple-100" onClick={() => {}} />
+                                    <MiniStatCard title="Completed" value={stats.todayCompleted} color="text-amber-600" bgColor="bg-amber-100" onClick={() => handleCardClick('totalCompleted', true)} />
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
+                                    <MiniStatCard title="Enquiries" value={stats.todayEnquiry} color="text-red-600" bgColor="bg-red-100" onClick={() => handleCardClick('totalEnquiry', true)} />
+                                    <MiniStatCard title="Confirmed Leads" value={stats.todayFollowup} color="text-orange-600" bgColor="bg-orange-100" onClick={() => handleCardClick('totalFollowup', true)} />
+                                    <MiniStatCard title="Pendings" value={stats.todayPending} color="text-slate-700" bgColor="bg-slate-200" onClick={() => handleCardClick('totalPending', true)} />
+                                    <MiniStatCard title="Dropped" value={stats.todayDropped} color="text-indigo-600" bgColor="bg-indigo-100" onClick={() => handleCardClick('totalDropped', true)} />
+                                    <MiniStatCard title="Invalid" value={stats.todayInvalid} color="text-rose-700" bgColor="bg-rose-100" onClick={() => handleCardClick('totalInvalid', true)} />
+                                </div>
+                            </>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
+                                <MiniStatCard
+                                    title="Enquiries"
+                                    value={stats.todayEnquiry}
+                                    color="text-red-600"
+                                    bgColor="bg-red-100"
+                                    onClick={() => handleCardClick('totalEnquiry', true)}
+                                />
+                                <MiniStatCard
+                                    title="Confirmed Leads"
+                                    value={stats.todayFollowup}
+                                    color="text-orange-600"
+                                    bgColor="bg-orange-100"
+                                    onClick={() => handleCardClick('totalFollowup', true)}
+                                />
+                                <MiniStatCard
+                                    title="Enrolled"
+                                    value={stats.todayEnrolled}
+                                    color="text-emerald-600"
+                                    bgColor="bg-emerald-100"
+                                    onClick={() => handleCardClick('totalEnrolled', true)}
+                                />
+                                <MiniStatCard
+                                    title="Pendings"
+                                    value={stats.todayPending}
+                                    color="text-slate-700"
+                                    bgColor="bg-slate-200"
+                                    onClick={() => handleCardClick('totalPending', true)}
+                                />
+                                <MiniStatCard
+                                    title="Dropped"
+                                    value={stats.todayDropped}
+                                    color="text-indigo-600"
+                                    bgColor="bg-indigo-100"
+                                    onClick={() => handleCardClick('totalDropped', true)}
+                                />
+                                <MiniStatCard
+                                    title="Invalid"
+                                    value={stats.todayInvalid}
+                                    color="text-rose-700"
+                                    bgColor="bg-rose-100"
+                                    onClick={() => handleCardClick('totalInvalid', true)}
+                                />
+                            </div>
+                        )}
                     </div>
                 )}
             </div>

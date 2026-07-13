@@ -17,9 +17,10 @@ import {
     FileText,
     UploadCloud,
     Send
-} from 'lucide-react';
+, Upload} from 'lucide-react';
 import Pagination from '../Layout/Pagination';
 import LoadingScreen from '../Layout/LoadingScreen';
+import OverseasApplicationTable from './OverseasApplicationTable';
 import { confirmToast } from '../../../utils/toastConfirm';
 import { parseAsIST, formatToLocalDateTime } from '../../../utils/timeUtils';
 import { exportToExcel } from '../../../utils/exportExcel';
@@ -170,9 +171,11 @@ const DomainPage = ({ domain, user }) => {
     const [masterData, setMasterData] = useState([]);
     const [selectedLeadIds, setSelectedLeadIds] = useState([]);
     const [bulkAssignStaff, setBulkAssignStaff] = useState("");
+    const [bulkPipelineStatus, setBulkPipelineStatus] = useState("");
     const [categoryFilter, setCategoryFilter] = useState('All');
     const [interestFilter, setInterestFilter] = useState('All');
-    const [sortBy, setSortBy] = useState('created_at');
+    const isOverseasDomain = String(domain || '').toLowerCase().includes('overseas');
+    const [sortBy, setSortBy] = useState(() => (isOverseasDomain ? 'updated_at' : 'created_at'));
     const [sortOrder, setSortOrder] = useState('desc');
     const [deleteModal, setDeleteModal] = useState({ show: false, ids: [], title: "" });
     const [deleteRemark, setDeleteRemark] = useState("");
@@ -185,6 +188,8 @@ const DomainPage = ({ domain, user }) => {
         }
     });
     const [sourceTypeFilter, setSourceTypeFilter] = useState('All');
+    const [tableDisplayMode, setTableDisplayMode] = useState('enquiries');
+    const [pipelineModalState, setPipelineModalState] = useState({ show: false, status: '', universityName: '', courseName: '', remarks: '', file: null });
     const [agentCompanies, setAgentCompanies] = useState([]);
     const AUTO_REFRESH_MS = 300000; // Updated from 30s to 5m to prevent DB exhaust
     const prevFiltersRef = useRef({});
@@ -1111,7 +1116,21 @@ const DomainPage = ({ domain, user }) => {
         fetchDomainData(1, numeric);
     };
 
-    const visibleLeadIds = useMemo(() => filteredLeads.map((lead) => lead.id), [filteredLeads]);
+    const overseasApplicationStatuses = ['Enrolled', 'Visa Approved', 'Visa Processing', 'Offer Received', 'University Applied', 'CAS / I-20 Processing', 'Document Collection'];
+    const displayedLeads = useMemo(() => {
+        const applicationLeads = filteredLeads.filter((lead) => overseasApplicationStatuses.includes(lead.status) || lead.overseas_pipeline_status);
+        const sourceLeads = tableDisplayMode === 'applications' ? applicationLeads : filteredLeads;
+
+        if (!isOverseasDomain) return sourceLeads;
+
+        return [...sourceLeads].sort((a, b) => {
+            const aTime = new Date(a.updated_at || a.latest_remark_at || a.created_at || 0).getTime();
+            const bTime = new Date(b.updated_at || b.latest_remark_at || b.created_at || 0).getTime();
+            return bTime - aTime;
+        });
+    }, [filteredLeads, tableDisplayMode, isOverseasDomain]);
+
+    const visibleLeadIds = useMemo(() => displayedLeads.map((lead) => lead.id), [displayedLeads]);
     const visibleLeadIdSet = useMemo(() => new Set(visibleLeadIds), [visibleLeadIds]);
     const selectedLeadSet = useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
     const allVisibleSelected =
@@ -1193,6 +1212,87 @@ const DomainPage = ({ domain, user }) => {
             }
         } catch {
             toast.error("Bulk assignment failed", { id: tid });
+        }
+    };
+    const bulkUpdatePipeline = async () => {
+        if (selectedLeadIds.length === 0) return;
+        if (!bulkPipelineStatus) {
+            toast.error("Please select a pipeline status");
+            return;
+        }
+        
+        setPipelineModalState({
+            show: true,
+            status: bulkPipelineStatus,
+            universityName: "",
+            courseName: "",
+            remarks: "",
+            file: null
+        });
+    };
+
+    const submitPipelineUpdate = async () => {
+        const { status, universityName, courseName, remarks, file } = pipelineModalState;
+        
+        if (status === 'University Applied' && (!universityName || !courseName)) {
+            toast.error("University and Course names are required");
+            return;
+        }
+
+        const tid = toast.loading(`Updating ${selectedLeadIds.length} lead(s) to ${status}...`);
+        
+        try {
+            const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/bulk-pipeline-status`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${localStorage.getItem('token')}`
+                },
+                body: JSON.stringify({
+                    leadIds: selectedLeadIds,
+                    status: status,
+                    university_name: universityName,
+                    course_name: courseName,
+                    remarks: remarks
+                })
+            });
+
+            if (!res.ok) {
+                const error = await res.json().catch(() => ({}));
+                throw new Error(error.error || "Bulk update failed");
+            }
+
+            if (file) {
+                let docCategory = 'Other';
+                if (status === 'Offer Received') docCategory = 'Offer Letter';
+                else if (status === 'CAS / I-20 Processing') docCategory = 'CAS Document';
+                else if (status === 'Visa Processing' || status === 'Visa Approved') docCategory = 'Visa Document';
+                
+                toast.loading(`Uploading document for ${selectedLeadIds.length} candidate(s)...`, { id: tid });
+                
+                for (const leadId of selectedLeadIds) {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    formData.append('category', docCategory);
+                    formData.append('remarks', remarks || `Document uploaded during pipeline update to ${status}`);
+                    
+                    await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/documents/upload`, {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Bearer ${localStorage.getItem('token')}`
+                        },
+                        body: formData
+                    });
+                }
+            }
+
+            toast.success(`${selectedLeadIds.length} leads updated successfully`, { id: tid });
+            setSelectedLeadIds([]);
+            setBulkPipelineStatus("");
+            setPipelineModalState({ ...pipelineModalState, show: false });
+            fetchDomainData(data.page, pageSize);
+        } catch (err) {
+            toast.error(err.message || "Bulk update failed", { id: tid });
         }
     };
 
@@ -1433,6 +1533,14 @@ const DomainPage = ({ domain, user }) => {
                     </div>
 
                     <div className="flex items-center gap-2 h-[34px]">
+                        {domain?.toLowerCase().includes('overseas') && (
+                            <button
+                                onClick={() => setTableDisplayMode(tableDisplayMode === 'enquiries' ? 'applications' : 'enquiries')}
+                                className={`px-4 py-2 h-full rounded-xl text-xs font-bold transition-colors shadow-sm ${tableDisplayMode === 'applications' ? 'bg-amber-600 text-white hover:bg-amber-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+                            >
+                                {tableDisplayMode === 'enquiries' ? 'View Applications' : 'View Enquiries'}
+                            </button>
+                        )}
                         <button
                             onClick={resetFilters}
                             className="px-4 py-2 h-full bg-red-50 text-red-600 rounded-xl hover:bg-red-100 text-xs font-bold transition-colors"
@@ -1518,6 +1626,32 @@ const DomainPage = ({ domain, user }) => {
                             </button>
                         </div>
                     )}
+                    {selectedLeadIds.length > 0 && domain?.toLowerCase().includes('overseas') && (
+                        <div className="flex items-center gap-1 bg-purple-50 p-1 rounded-lg border border-purple-100 animate-in fade-in slide-in-from-left-2 duration-200">
+                            <select
+                                value={bulkPipelineStatus}
+                                onChange={(e) => setBulkPipelineStatus(e.target.value)}
+                                className="text-[10px] font-bold bg-white border border-slate-200 rounded px-2 py-1.5 outline-none focus:ring-2 ring-purple-500/20 w-32"
+                            >
+                                <option value="">Update Pipeline...</option>
+                                <option value="Document Collection">Document Collection</option>
+                                <option value="University Applied">University Applied</option>
+                                <option value="Offer Received">Offer Received</option>
+                                <option value="CAS / I-20 Processing">CAS / I-20 Processing</option>
+                                <option value="Visa Processing">Visa Processing</option>
+                                <option value="Visa Approved">Visa Approved</option>
+                                <option value="Completed">Completed</option>
+                                <option value="Enrolled">Enrolled</option>
+                            </select>
+                            <button
+                                onClick={bulkUpdatePipeline}
+                                disabled={!bulkPipelineStatus}
+                                className="bg-purple-600 text-white text-[10px] font-black uppercase px-3 py-1.5 rounded hover:bg-purple-700 disabled:opacity-50 transition-all flex items-center gap-1"
+                            >
+                                Update
+                            </button>
+                        </div>
+                    )}
                     {(user?.can_export_copy === 1 || user?.can_export_copy === true) && (
                         <button
                             type="button"
@@ -1541,6 +1675,22 @@ const DomainPage = ({ domain, user }) => {
                 </div>
             </div>
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                {tableDisplayMode === 'applications' ? (
+                    <OverseasApplicationTable 
+                        leads={displayedLeads}
+                        onEdit={handleEditLead}
+                        onDelete={deleteLead}
+                        onViewHistory={fetchLeadHistory}
+                        onViewRemarks={fetchLeadRemarksHistory}
+                        onComposeMail={openComposeMail}
+                        navigate={navigate}
+                        location={location}
+                        selectedLeadSet={selectedLeadSet}
+                        onToggleSelectLead={toggleSelectLead}
+                        allVisibleSelected={allVisibleSelected}
+                        onToggleSelectAllVisible={toggleSelectAllVisible}
+                    />
+                ) : (
                 <div className={`overflow-x-auto ${filteredLeads.length > 10 ? 'max-h-[70vh] overflow-y-auto' : ''}`}>
                     <table className="w-full text-left text-sm border-collapse">
                         <thead className="bg-slate-50 border-b border-slate-200">
@@ -1563,7 +1713,7 @@ const DomainPage = ({ domain, user }) => {
                                     {isStaffTier ? 'Assigned By' : 'Assigned To'}
                                 </th>
                                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">Remarks</th>
-                                <SortHeader label="Date & Time" sortKey="created_at" className="!p-2.5 text-[10px]" />
+                                <SortHeader label={isOverseasDomain ? 'Latest Update' : 'Date & Time'} sortKey={isOverseasDomain ? 'updated_at' : 'created_at'} className="!p-2.5 text-[10px]" />
                                 <SortHeader label="Status" sortKey="status" className="!p-2.5 text-[10px]" />
                                 <th className="p-2.5 text-center text-[10px] font-black text-slate-500 uppercase tracking-wider">Actions</th>
                             </tr>
@@ -1635,7 +1785,7 @@ const DomainPage = ({ domain, user }) => {
                                         </p>
                                     </td>
                                     <td className="p-2.5 text-slate-500 text-[10px] font-bold border-r border-slate-50 leading-tight">
-                                        {formatToLocalDateTime(lead.created_at)}
+                                        {formatToLocalDateTime(lead.updated_at || lead.latest_remark_at || lead.created_at)}
                                     </td>
                                     <td className="p-2.5 border-r border-slate-50">
                                         <select
@@ -1688,6 +1838,7 @@ const DomainPage = ({ domain, user }) => {
                         </tbody>
                     </table>
                 </div>
+                )}
                 <Pagination
                     stats={{
                         currentPage: data.page,
@@ -1702,14 +1853,14 @@ const DomainPage = ({ domain, user }) => {
             </div>
             {/* MODALS MOVED OUTSIDE THE TABLE LOOP FOR CORRECT RENDERING */}
             {isEditModalOpen && selectedLead && (
-                <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[1000] p-4 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
-                        <div className="p-6 border-b bg-slate-50 flex justify-between items-center">
-                            <h3 className="font-black text-slate-800 uppercase tracking-tight">Edit Lead Details</h3>
-                            <button onClick={() => setIsEditModalOpen(false)}><X size={20} /></button>
+                <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[1000] p-2 sm:p-4 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] shadow-2xl overflow-hidden flex flex-col">
+                        <div className="p-4 sm:p-6 border-b bg-slate-50 flex justify-between items-center">
+                            <h3 className="font-black text-slate-800 uppercase tracking-tight text-sm sm:text-base">Edit Lead Details</h3>
+                            <button onClick={() => setIsEditModalOpen(false)} className="p-1 rounded-full hover:bg-slate-200 transition-colors"><X size={20} /></button>
                         </div>
 
-                        <div className="p-6 space-y-4">
+                        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
                             <div>
                                 <label className="text-[10px] font-black text-slate-400 uppercase">Student Name</label>
                                 <input
@@ -1718,7 +1869,7 @@ const DomainPage = ({ domain, user }) => {
                                     onChange={(e) => setSelectedLead({ ...selectedLead, student_name: e.target.value })}
                                 />
                             </div>
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
                                     <label className="text-[10px] font-black text-slate-400 uppercase">Email</label>
                                     <input
@@ -1736,7 +1887,7 @@ const DomainPage = ({ domain, user }) => {
                                     />
                                 </div>
                             </div>
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
                                     <label className="text-[10px] font-black text-slate-400 uppercase">Category</label>
                                     <select
@@ -1785,6 +1936,92 @@ const DomainPage = ({ domain, user }) => {
                                     placeholder="e.g. Sept 2026"
                                 />
                             </div>
+                            
+                            {domain?.toLowerCase().includes('overseas') && (
+                                <>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-400 uppercase">Passport No</label>
+                                            <input
+                                                className="w-full p-2 border rounded-lg text-sm"
+                                                value={selectedLead.passport_no || ''}
+                                                onChange={(e) => setSelectedLead({ ...selectedLead, passport_no: e.target.value })}
+                                                placeholder="e.g. W8138881"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-400 uppercase">Student ID (Uni)</label>
+                                            <input
+                                                className="w-full p-2 border rounded-lg text-sm"
+                                                value={selectedLead.university_student_id || ''}
+                                                onChange={(e) => setSelectedLead({ ...selectedLead, university_student_id: e.target.value })}
+                                                placeholder="e.g. 1136165"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-400 uppercase">University Name</label>
+                                            <input
+                                                className="w-full p-2 border rounded-lg text-sm"
+                                                value={selectedLead.university_name || ''}
+                                                onChange={(e) => setSelectedLead({ ...selectedLead, university_name: e.target.value })}
+                                                placeholder="e.g. Coventry University"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-400 uppercase">Course Name</label>
+                                            <input
+                                                className="w-full p-2 border rounded-lg text-sm"
+                                                value={selectedLead.course_name || ''}
+                                                onChange={(e) => setSelectedLead({ ...selectedLead, course_name: e.target.value })}
+                                                placeholder="e.g. Nursing MSc"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-400 uppercase">URM Name</label>
+                                            <input
+                                                className="w-full p-2 border rounded-lg text-sm"
+                                                value={selectedLead.urm_name || ''}
+                                                onChange={(e) => setSelectedLead({ ...selectedLead, urm_name: e.target.value })}
+                                                placeholder="e.g. Vikash Kumar"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-400 uppercase">URM Phone</label>
+                                            <input
+                                                className="w-full p-2 border rounded-lg text-sm"
+                                                value={selectedLead.urm_phone || ''}
+                                                onChange={(e) => setSelectedLead({ ...selectedLead, urm_phone: e.target.value })}
+                                                placeholder="e.g. 9147399719"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-400 uppercase">Primary Status</label>
+                                            <input
+                                                className="w-full p-2 border rounded-lg text-sm"
+                                                value={selectedLead.primary_status || ''}
+                                                onChange={(e) => setSelectedLead({ ...selectedLead, primary_status: e.target.value })}
+                                                placeholder="e.g. Offer Issued"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-400 uppercase">Secondary Status</label>
+                                            <input
+                                                className="w-full p-2 border rounded-lg text-sm"
+                                                value={selectedLead.secondary_status || ''}
+                                                onChange={(e) => setSelectedLead({ ...selectedLead, secondary_status: e.target.value })}
+                                                placeholder="e.g. Conditional Offer"
+                                            />
+                                        </div>
+                                    </div>
+                                </>
+                            )}
+                            
                             <div>
                                 <label className="text-[10px] font-black text-slate-400 uppercase">Remarks</label>
                                 <input
@@ -1794,16 +2031,16 @@ const DomainPage = ({ domain, user }) => {
                                 />
                             </div>
                         </div>
-                        <div className="p-6 bg-slate-50 border-t flex gap-3">
+                        <div className="p-4 sm:p-6 bg-slate-50 border-t flex flex-col sm:flex-row gap-3">
                             <button
                                 onClick={saveLeadEdit}
-                                className="flex-1 bg-blue-600 text-white py-2 rounded-xl font-bold hover:bg-blue-700 transition-all"
+                                className="flex-1 bg-blue-600 text-white py-2.5 rounded-xl font-bold hover:bg-blue-700 transition-all"
                             >
                                 SAVE CHANGES
                             </button>
                             <button
                                 onClick={() => setIsEditModalOpen(false)}
-                                className="flex-1 bg-white border border-slate-200 py-2 rounded-xl font-bold text-slate-600"
+                                className="flex-1 bg-white border border-slate-200 py-2.5 rounded-xl font-bold text-slate-600"
                             >
                                 CANCEL
                             </button>
@@ -2301,6 +2538,100 @@ const DomainPage = ({ domain, user }) => {
                             </div>
                         </div>
                     </motion.div>
+                </div>
+            )}
+
+            {/* Dynamic Pipeline Update Modal */}
+            {pipelineModalState.show && (
+                <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[1100] p-4 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+                        <div className="p-6 border-b bg-slate-50 flex justify-between items-center">
+                            <h3 className="font-black text-slate-800 uppercase tracking-tight">
+                                Update to {pipelineModalState.status}
+                            </h3>
+                            <button onClick={() => setPipelineModalState({ ...pipelineModalState, show: false })}>
+                                <X size={20} className="text-slate-400 hover:text-slate-600" />
+                            </button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                            <p className="text-sm font-bold text-slate-600 mb-4">
+                                You are updating {selectedLeadIds.length} candidate(s). Please provide the following details:
+                            </p>
+                            
+                            {pipelineModalState.status === 'University Applied' && (
+                                <>
+                                    <div>
+                                        <label className="text-[10px] font-black text-slate-400 uppercase">University Name <span className="text-red-500">*</span></label>
+                                        <input
+                                            className="w-full p-2 border rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20"
+                                            value={pipelineModalState.universityName}
+                                            onChange={(e) => setPipelineModalState({ ...pipelineModalState, universityName: e.target.value })}
+                                            placeholder="e.g. Coventry University"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-[10px] font-black text-slate-400 uppercase">Course Name <span className="text-red-500">*</span></label>
+                                        <input
+                                            className="w-full p-2 border rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20"
+                                            value={pipelineModalState.courseName}
+                                            onChange={(e) => setPipelineModalState({ ...pipelineModalState, courseName: e.target.value })}
+                                            placeholder="e.g. Nursing MSc"
+                                        />
+                                    </div>
+                                </>
+                            )}
+                            
+                            {['Offer Received', 'CAS / I-20 Processing', 'Visa Processing', 'Visa Approved'].includes(pipelineModalState.status) && (
+                                <div>
+                                    <label className="text-[10px] font-black text-slate-400 uppercase">Upload Document (Optional)</label>
+                                    <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-slate-300 border-dashed rounded-xl hover:bg-slate-50 transition-colors">
+                                        <div className="space-y-1 text-center">
+                                            <Upload className="mx-auto h-12 w-12 text-slate-300" />
+                                            <div className="flex text-sm text-slate-600 justify-center">
+                                                <label className="relative cursor-pointer rounded-md font-bold text-blue-600 hover:text-blue-500 focus-within:outline-none focus-within:ring-2 focus-within:ring-blue-500">
+                                                    <span>Upload a file</span>
+                                                    <input 
+                                                        type="file" 
+                                                        className="sr-only" 
+                                                        onChange={(e) => setPipelineModalState({ ...pipelineModalState, file: e.target.files[0] })}
+                                                    />
+                                                </label>
+                                            </div>
+                                            {pipelineModalState.file ? (
+                                                <p className="text-xs text-slate-500 font-bold">{pipelineModalState.file.name}</p>
+                                            ) : (
+                                                <p className="text-xs text-slate-500">PDF, PNG, JPG up to 10MB</p>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div>
+                                <label className="text-[10px] font-black text-slate-400 uppercase">Additional Remarks</label>
+                                <textarea
+                                    className="w-full p-2 border rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20 min-h-[80px] resize-none"
+                                    value={pipelineModalState.remarks}
+                                    onChange={(e) => setPipelineModalState({ ...pipelineModalState, remarks: e.target.value })}
+                                    placeholder="Any additional notes..."
+                                />
+                            </div>
+                        </div>
+                        <div className="p-6 bg-slate-50 border-t flex gap-3">
+                            <button
+                                onClick={submitPipelineUpdate}
+                                className="flex-1 bg-amber-600 text-white py-2.5 rounded-xl font-bold hover:bg-amber-700 transition-all shadow-sm"
+                            >
+                                CONFIRM UPDATE
+                            </button>
+                            <button
+                                onClick={() => setPipelineModalState({ ...pipelineModalState, show: false })}
+                                className="flex-1 bg-white border border-slate-200 py-2.5 rounded-xl font-bold text-slate-600 hover:bg-slate-50 transition-all"
+                            >
+                                CANCEL
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>

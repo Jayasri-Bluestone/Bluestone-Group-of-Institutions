@@ -1133,12 +1133,12 @@ const MasterManagement = ({ user }) => {
       <div className="flex border-b border-slate-100">
         <div className="flex gap-8">
           {[
-            isSuperAdmin ? { id: 'domain_setup', label: 'Domain Setup', icon: LayoutGrid, activeColor: 'text-blue-600' } : null,
+            (isSuperAdmin && user?.user_type !== 'AGENT' && user?.user_type !== 'FRANCHISE') ? { id: 'domain_setup', label: 'Domain Setup', icon: LayoutGrid, activeColor: 'text-blue-600' } : null,
             { id: 'user_management', label: 'User Management', icon: Users, activeColor: 'text-indigo-600' },
             isSuperAdmin ? { id: 'user_hierarchy', label: 'User Hierarchy', icon: Network, activeColor: 'text-blue-600' } : null,
             isSuperAdmin ? { id: 'documentation', label: 'Documentation', icon: FileText, activeColor: 'text-emerald-600' } : null,
-            (user?.user_type === 'AGENT' || user?.user_type === 'FRANCHISE' || isSuperAdmin) ? { id: 'mail_management', label: 'Mail Management', icon: Mail, activeColor: 'text-rose-600' } : null,
-            isSuperAdmin ? { id: 'asset_management', label: 'Asset Management', icon: Monitor, activeColor: 'text-orange-600' } : null,
+            (isSuperAdmin && user?.user_type !== 'AGENT' && user?.user_type !== 'FRANCHISE') ? { id: 'mail_management', label: 'Mail Management', icon: Mail, activeColor: 'text-rose-600' } : null,
+            (isSuperAdmin && user?.user_type !== 'AGENT' && user?.user_type !== 'FRANCHISE') ? { id: 'asset_management', label: 'Asset Management', icon: Monitor, activeColor: 'text-orange-600' } : null,
           ].filter(Boolean).map((tab) => {
             const isActive = activeTab === tab.id;
             const Icon = tab.icon;
