@@ -46,8 +46,8 @@ const OverseasApplicationTable = ({
                         <th className="p-3.5 border-r border-slate-200 w-12 text-center">ID</th>
                         <th className="p-3.5 border-r border-slate-200 min-w-[200px]">Student Name</th>
                         <th className="p-3.5 border-r border-slate-200 min-w-[200px]">University Name</th>
-                        <th className="p-3.5 border-r border-slate-200 min-w-[200px]">Course Name</th>
-                        <th className="p-3.5 border-r border-slate-200 min-w-[150px]">Status</th>
+                        <th className="p-3.5 border-r border-slate-200 min-w-[130px] max-w-[150px]">Course Name</th>
+                        <th className="p-3.5 border-r border-slate-200 min-w-[250px]">Status</th>
                         <th className="p-3.5 border-r border-slate-200 min-w-[100px]">Date Added</th>
                         <th className="p-3.5 border-r border-slate-200 min-w-[100px]">Modified Date</th>
                         <th className="p-3.5 text-center min-w-[100px]">Action</th>
@@ -96,20 +96,14 @@ const OverseasApplicationTable = ({
                                     <p className="text-[11.5px] font-bold text-slate-800">
                                         {lead.university_name || "-"}
                                     </p>
-                                    <div className="space-y-1 bg-slate-50/50 p-2 rounded-lg border border-slate-100">
-                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider">URM Details:</p>
-                                        <p className="text-[11px] font-bold text-slate-700">{lead.urm_name || "-"}</p>
-                                        <p className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                                            {lead.urm_phone || "-"}
-                                        </p>
-                                    </div>
+
                                 </div>
                             </td>
 
                             {/* Course Name */}
-                            <td className="p-3 border-r border-slate-50 align-top">
+                            <td className="p-3 border-r border-slate-50 align-top max-w-[150px]">
                                 <div className="space-y-2">
-                                    <p className="text-[11.5px] font-bold text-blue-700 leading-snug">
+                                    <p className="text-[11.5px] font-bold text-blue-700 leading-snug whitespace-normal break-words">
                                         {lead.course_name || "-"}
                                     </p>
                                     <div className="space-y-0.5">
@@ -124,20 +118,20 @@ const OverseasApplicationTable = ({
                                 <div className="space-y-2.5">
                                     <div>
                                         <p className="text-[10px] font-semibold text-slate-400 mb-0.5">Pipeline Status:</p>
-                                        <span className="inline-block px-2 py-1 bg-amber-50 text-amber-700 text-[10px] font-bold rounded border border-amber-100 leading-none whitespace-normal break-words max-w-[140px]">
+                                        <span className="inline-block px-2 py-1 bg-amber-50 text-amber-700 text-[10px] font-bold rounded border border-amber-100 leading-none whitespace-normal break-words">
                                             {lead.overseas_pipeline_status || "-"}
                                         </span>
                                     </div>
                                     <div>
                                         <p className="text-[10px] font-semibold text-slate-400 mb-0.5">Primary Status:</p>
-                                        <span className="inline-block px-2 py-1 bg-blue-50 text-blue-700 text-[10px] font-bold rounded border border-blue-100 leading-none">
+                                        <span className="inline-block px-2 py-1 bg-blue-50 text-blue-700 text-[10px] font-bold rounded border border-blue-100 leading-none whitespace-normal break-words">
                                             {lead.primary_status || lead.status || "-"}
                                         </span>
                                     </div>
                                     <div>
-                                        <p className="text-[10px] font-semibold text-slate-400 mb-0.5">Secondary Status:</p>
-                                        <span className="inline-block px-2 py-1 bg-indigo-50 text-indigo-700 text-[10px] font-bold rounded border border-indigo-100 leading-none whitespace-normal break-words max-w-[140px]">
-                                            {lead.secondary_status || "-"}
+                                        <p className="text-[10px] font-semibold text-slate-400 mb-0.5">Last Updated Comment:</p>
+                                        <span className="inline-block px-2 py-1 bg-indigo-50 text-indigo-700 text-[10px] font-bold rounded border border-indigo-100 leading-none whitespace-normal break-words" title={lead.latest_remark_subject || lead.remarks || lead.secondary_status || "-"}>
+                                            {lead.latest_remark_message || lead.remarks || lead.secondary_status || "-"}
                                         </span>
                                     </div>
                                 </div>

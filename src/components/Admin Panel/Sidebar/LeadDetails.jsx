@@ -108,6 +108,7 @@ const LeadDetails = ({ user }) => {
   const [loading, setLoading] = useState(true);
   const [lead, setLead] = useState(null);
   const [remarksDraft, setRemarksDraft] = useState("");
+  const [franchiseCommentsDraft, setFranchiseCommentsDraft] = useState("");
   const [paymentDraft, setPaymentDraft] = useState({
     payment_status: "Unpaid",
     total_fees: 0,
@@ -254,6 +255,7 @@ const LeadDetails = ({ user }) => {
       setLead(json);
 
       setRemarksDraft(json.remarks || "");
+      setFranchiseCommentsDraft(json.franchise_comments || "");
 
       const refundStatuses = ['Partial refund', 'Fully refund', 'No refund', 'Refund pending'];
       const isDropped = json.status === "Dropped";
@@ -383,6 +385,26 @@ const LeadDetails = ({ user }) => {
       if (!res.ok) throw new Error();
       toast.success("Remark saved", { id: tid, duration: 3000 });
       setLead((prev) => (prev ? { ...prev, remarks: remarksDraft } : prev));
+    } catch {
+      toast.error("Save failed", { id: tid, duration: 4000 });
+    }
+  };
+
+  const saveFranchiseComments = async () => {
+    if (!(await confirmToast("Save franchise comments?", "Save"))) return;
+    const tid = toast.loading("Saving comments...");
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/franchise-comments`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({ leadId: Number(leadId), franchise_comments: franchiseCommentsDraft }),
+      });
+      if (!res.ok) throw new Error();
+      toast.success("Comments saved", { id: tid, duration: 3000 });
+      setLead((prev) => (prev ? { ...prev, franchise_comments: franchiseCommentsDraft } : prev));
     } catch {
       toast.error("Save failed", { id: tid, duration: 4000 });
     }
@@ -1321,6 +1343,23 @@ const LeadDetails = ({ user }) => {
                       </button>
                     )}
                   </div>
+                  {lead.domain?.toLowerCase() === 'franchise' && (
+                    <div className="pt-6 mt-6 border-t border-slate-100">
+                      <p className="text-[10px] font-bold uppercase text-indigo-400 tracking-widest mb-4">Additional Comments</p>
+                      <textarea
+                        value={franchiseCommentsDraft}
+                        onChange={(e) => setFranchiseCommentsDraft(e.target.value)}
+                        className="w-full min-h-[140px] p-5 text-sm border-2 rounded-2xl outline-none transition-all font-medium leading-relaxed bg-slate-50/50 border-slate-100 focus:ring-4 ring-indigo-500/10 focus:border-indigo-500/20"
+                        placeholder="Enter additional comments, notes, or updates..."
+                      />
+                      <button
+                        onClick={saveFranchiseComments}
+                        className="mt-4 px-8 py-3 text-[10px] font-bold rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-all active:scale-95 uppercase tracking-widest"
+                      >
+                        Save Comments
+                      </button>
+                    </div>
+                  )}
                 </div>
               </motion.div>
             )}
@@ -1793,11 +1832,14 @@ const LeadDetails = ({ user }) => {
                           <div className="pt-1">
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Description</p>
                             <div className="text-slate-600 whitespace-pre-wrap leading-relaxed">
-                              {/<\/?[a-z][\s\S]*>/i.test(h.description) ? (
-                                <div dangerouslySetInnerHTML={{ __html: h.description }} className="[&_*]:!text-slate-700 [&_*]:!bg-transparent [&_a]:!text-blue-600 [&_a]:!underline" />
-                              ) : (
-                                h.description
-                              )}
+                              {(() => {
+                                let text = h.description || '';
+                                text = text.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+                                text = text.replace(/<(br|p|div|li)[^>]*>/gi, '\n');
+                                text = text.replace(/<[^>]+>/g, '');
+                                text = text.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+                                return text.replace(/\n\s*\n/g, '\n\n').trim();
+                              })()}
                             </div>
                           </div>
                           {h.attachment_name && (

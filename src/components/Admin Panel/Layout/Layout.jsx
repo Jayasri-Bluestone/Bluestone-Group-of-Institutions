@@ -322,6 +322,14 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
   const fileInputRef = useRef(null);
   // UI States
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [globalActiveDomain, setGlobalActiveDomain] = useState(() => {
+    return localStorage.getItem('globalActiveDomain') || 'All';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('globalActiveDomain', globalActiveDomain);
+  }, [globalActiveDomain]);
+
   const [isBgiMenuOpen, setIsBgiMenuOpen] = useState(
     location.pathname.startsWith("/portal/bgi/"),
   );
@@ -506,6 +514,13 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
   const [hasNewNoti, setHasNewNoti] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [notiTotalCount, setNotiTotalCount] = useState(0);
+  const [lastSeenCount, setLastSeenCount] = useState(() => Number(localStorage.getItem(`noti_seen_${new Date().toISOString().slice(0, 7)}`)) || 0);
+
+  useEffect(() => {
+    setLastSeenCount(Number(localStorage.getItem(`noti_seen_${visibleNotiMonth}`)) || 0);
+  }, [visibleNotiMonth]);
+
+  const unreadNotiCount = Math.max(0, notiTotalCount - lastSeenCount);
   const [profileData, setProfileData] = useState({
     name: user?.name || "",
     email: user?.email || "",
@@ -526,6 +541,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     passport_number: "",
     email: "",
     phone: "",
+    alternate_phone: "",
     domain: "",
     category: "",
     source: "",
@@ -932,11 +948,13 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       if (isAgent && user?.company_name) {
         displayName = user.company_name;
       }
+      const isVisible = (isSuperAdmin || isUserDomain(d.name)) && 
+                        (globalActiveDomain === 'All' || getSlug(globalActiveDomain) === getSlug(d.name));
       return {
         name: displayName,
         path: `/portal/domain/${getSlug(d.name)}`,
         icon: getDomainMenuIcon(d),
-        visible: isSuperAdmin || isUserDomain(d.name),
+        visible: isVisible,
       };
     }),
     {
@@ -1021,6 +1039,18 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     const qp = new URLSearchParams(location.search);
     const currentCompany = qp.get('company');
     const compParam = (domainName === 'Lead Center' && currentCompany) ? `&company=${encodeURIComponent(currentCompany)}` : '';
+
+    if (domainName && domainName.toLowerCase() === 'franchise') {
+      return [
+        { name: "New", path: `${domainPath}?view=all${compParam}` },
+        { name: "Contacted", path: `${domainPath}?view=contacted${compParam}` },
+        { name: "Waiting for Confirmation", path: `${domainPath}?view=waiting${compParam}` },
+        { name: "Confirmed", path: `${domainPath}?view=confirmed${compParam}` },
+        { name: "Interested", path: `${domainPath}?view=interested${compParam}` },
+        { name: "Not Interested", path: `${domainPath}?view=not-interested${compParam}` },
+        { name: "Dropped", path: `${domainPath}?view=dropped${compParam}` },
+      ];
+    }
 
     return [
       { name: "All Enquiries (New)", path: `${domainPath}?view=all${compParam}` },
@@ -1134,6 +1164,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
           passport_number: "",
           email: "",
           phone: "",
+          alternate_phone: "",
           domain: "",
           source: "",
           category: "",
@@ -1308,7 +1339,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                   )}
                 </Link>
               ))}
-            {((isAdminTier || userDomainsList.length > 1) && !isAgent) && (
+            {((isAdminTier || userDomainsList.length > 1) && !isAgent && globalActiveDomain === 'All') && (
               <div>
                 <button
                   onClick={() => {
@@ -1556,11 +1587,38 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
         <div className="flex-1 flex flex-col min-w-0">
           <header className="h-16 bg-white border-b flex items-center justify-between px-8 shrink-0 shadow-sm z-40">
             {/* Side toggle button removed from header as sidebar is now always visible in mini-mode */}
-            {/* SEARCH BOX */}
-            <div
-              className="flex items-center flex-1 max-w-md relative"
-              ref={searchRef}
-            >
+            {/* Domain Switcher & Search */}
+            <div className="flex items-center gap-4 flex-1 max-w-2xl relative">
+              <div className="relative shrink-0">
+                 <select
+                    value={globalActiveDomain}
+                    onChange={(e) => {
+                      const newDomain = e.target.value;
+                      setGlobalActiveDomain(newDomain);
+                      if (isProtectedPage && location.pathname.startsWith("/portal/domain")) {
+                          if (newDomain !== 'All') {
+                              navigate(`/portal/domain/${getSlug(newDomain)}`);
+                          } else {
+                              navigate(`/portal/dashboard`);
+                          }
+                      }
+                    }}
+                    className="appearance-none bg-slate-50 border border-slate-200 text-slate-800 font-bold py-2.5 pl-4 pr-10 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500/50 hover:bg-slate-100 transition-all cursor-pointer shadow-sm text-sm"
+                 >
+                    <option value="All">All Domains (BGI)</option>
+                    {accessibleEnquiryDomains.map(d => (
+                        <option key={d.name} value={d.name}>{d.name}</option>
+                    ))}
+                 </select>
+                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-500">
+                    <ChevronDown size={16} />
+                 </div>
+              </div>
+              
+              <div
+                className="flex items-center flex-1 relative"
+                ref={searchRef}
+              >
               <Search
                 className="absolute left-3 top-2.5 text-gray-400"
                 size={18}
@@ -1623,6 +1681,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                 </div>
               )}
             </div>
+            </div>
 
             <div className="flex items-center gap-4 ml-4">
               {/* IMPORT & ENQUIRY */}
@@ -1648,15 +1707,20 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
                   onMouseEnter={() => {
                     setShowNotiPanel(true);
                     setHasNewNoti(false); // ✅ clear notification dot
+                    const currentKey = `noti_seen_${visibleNotiMonth}`;
+                    localStorage.setItem(currentKey, notiTotalCount.toString());
+                    setLastSeenCount(notiTotalCount);
                   }}
                   className={`relative p-2 rounded-full transition-all ${showNotiPanel ? "bg-red-50 text-red-600" : "hover:bg-slate-100 text-slate-500"}`}
                 >
                   <Bell size={20} />
-                  {todayNotiCount > 0 && (
+                  {unreadNotiCount > 0 ? (
                     <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center border border-white">
-                      {todayNotiCount > 9 ? "9+" : todayNotiCount}
+                      {unreadNotiCount > 99 ? "99+" : unreadNotiCount}
                     </span>
-                  )}
+                  ) : hasNewNoti ? (
+                    <span className="absolute top-0 right-0 min-w-[12px] h-[12px] rounded-full bg-red-600 border border-white"></span>
+                  ) : null}
                 </button>
                 {showNotiPanel && (
                   <div className="absolute top-full right-0 w-80 bg-white border border-slate-200 rounded-2xl shadow-2xl z-[110] overflow-hidden animate-in fade-in zoom-in duration-200">
@@ -1767,7 +1831,14 @@ ${isSelected
                               className="bg-white p-3 rounded-xl border border-transparent shadow-sm hover:border-red-400 hover:shadow-md cursor-pointer transition-all"
                             >
                               <p className="text-sm font-medium text-slate-700 leading-relaxed mb-1">
-                                {note.message}
+                                {(() => {
+                                    let msg = String(note.message || '');
+                                    msg = msg.replace(/<[^>]*>?/gm, ''); // Strip all HTML tags
+                                    msg = msg.replace(/\|\|\|/g, ' — '); // Replace ||| with a dash
+                                    // Remove extra spaces if any
+                                    msg = msg.replace(/\s{2,}/g, ' ');
+                                    return msg;
+                                })()}
                               </p>
                               <div className="flex justify-between items-center">
                                 <span className="text-[9px] font-bold text-red-600 uppercase tracking-tighter">
@@ -1961,7 +2032,7 @@ ${isSelected
                 </form>
               </div>
             ) : (
-              <Outlet key={`${location.pathname}${location.search}-${menuRefreshNonce}`} />
+              <Outlet context={{ globalActiveDomain, setGlobalActiveDomain }} key={`${location.pathname}${location.search}-${menuRefreshNonce}`} />
             )}
             <div className="flex justify-end mt-8 pb-4">
               <p className="text-[12px] text-slate-300 font-medium ">
@@ -2156,29 +2227,46 @@ ${isSelected
                       )}
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <input
-                      type="tel"
-                      placeholder="Phone Number"
-                      value={enquiryData.phone}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val.length <= 20) {
-                          setValidationErrors((prev) => ({
-                            ...prev,
-                            phone: null,
-                          }));
-                          setEnquiryData({ ...enquiryData, phone: val });
-                        }
-                      }}
-                      className={`w-full p-2.5 border rounded-lg text-sm bg-gray-50 ${validationErrors.phone ? "border-red-500" : ""}`}
-                    />
-                    {validationErrors.phone && (
-                      <p className="text-[10px] text-red-500 font-bold">
-                        {validationErrors.phone}
-                      </p>
-                    )}
+                  <div className="flex gap-2 w-full">
+                    <div className="space-y-1 w-1/2">
+                      <input
+                        type="tel"
+                        placeholder="Phone Number"
+                        value={enquiryData.phone}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val.length <= 20) {
+                            setValidationErrors((prev) => ({
+                              ...prev,
+                              phone: null,
+                            }));
+                            setEnquiryData({ ...enquiryData, phone: val });
+                          }
+                        }}
+                        className={`w-full p-2.5 border rounded-lg text-sm bg-gray-50 ${validationErrors.phone ? "border-red-500" : ""}`}
+                      />
+                      {validationErrors.phone && (
+                        <p className="text-[10px] text-red-500 font-bold">
+                          {validationErrors.phone}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-1 w-1/2">
+                      <input
+                        type="tel"
+                        placeholder="Alternate Phone (Optional)"
+                        value={enquiryData.alternate_phone}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val.length <= 20) {
+                            setEnquiryData({ ...enquiryData, alternate_phone: val });
+                          }
+                        }}
+                        className="w-full p-2.5 border rounded-lg text-sm bg-gray-50"
+                      />
+                    </div>
                   </div>
+                  {/* END Phone Row */}
                 </div>
 
                 {enquiryData.domain && enquiryData.domain.toLowerCase().includes('overseas') && (

@@ -1760,12 +1760,15 @@ const BGILeads = ({ user }) => {
                           <td className="p-3.5 text-[11.5px] font-bold text-slate-800 whitespace-nowrap leading-tight">
                             {r.author}
                           </td>
-                          <td className="p-3.5 text-[11.5px] whitespace-normal break-words leading-relaxed max-w-xs md:max-w-md">
-                            {r.type === "Message" || /<\/?[a-z][\s\S]*>/i.test(r.text) ? (
-                              <div dangerouslySetInnerHTML={{ __html: r.text }} className="[&_*]:!text-slate-700 [&_*]:!bg-transparent [&_a]:!text-blue-600 [&_a]:!underline" />
-                            ) : (
-                              r.text
-                            )}
+                          <td className="p-3.5 text-[11.5px] whitespace-pre-wrap break-words leading-relaxed max-w-xs md:max-w-md">
+                            {(() => {
+                                let text = r.text || '';
+                                text = text.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+                                text = text.replace(/<(br|p|div|li)[^>]*>/gi, '\n');
+                                text = text.replace(/<[^>]+>/g, '');
+                                text = text.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+                                return text.replace(/\n\s*\n/g, '\n\n').trim();
+                            })()}
                           </td>
                           <td className="p-3.5 text-center whitespace-nowrap">
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${r.type === "Message"

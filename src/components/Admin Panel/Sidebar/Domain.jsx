@@ -509,7 +509,7 @@ const DomainPage = ({ domain, user }) => {
                 let rows = Array.isArray(result.leads) ? result.leads : [];
                 rows = rows.filter((lead) => {
                     const st = String(lead.status || '').trim().toLowerCase();
-                    const knownNonWaiting = ['new', 'follow up', 'enrolled', 'invalid', 'dropped'];
+                    const knownNonWaiting = ['new', 'follow up', 'enrolled', 'invalid', 'dropped', 'contacted', 'confirmed', 'interested', 'not interested'];
                     return st.includes('waiting') || !knownNonWaiting.includes(st);
                 });
 
@@ -555,13 +555,24 @@ const DomainPage = ({ domain, user }) => {
             params.set('sortOrder', sortOrder);
             if (categoryFilter !== 'All') params.set('category', categoryFilter);
             if (interestFilter !== 'All') params.set('interest', interestFilter);
-            if (viewMode === 'all') params.set('status', 'New');
-            else if (viewMode === 'lead-status') params.set('status', 'Follow Up');
-            else if (viewMode === 'invalid') params.set('status', 'Invalid');
-            else if (viewMode === 'dropped') params.set('status', 'Dropped');
-            else if (viewMode === 'payment') params.set('payment_status', 'Advance payment,Partial Payment,Full payment,No Fee');
-            else if (statusFilter !== 'All') {
-                params.set('status', statusFilter);
+            if (domain.toLowerCase() === 'franchise') {
+                if (viewMode === 'all') params.set('status', 'New');
+                else if (viewMode === 'contacted') params.set('status', 'Contacted');
+                else if (viewMode === 'waiting') params.set('status', 'Waiting for Confirmation');
+                else if (viewMode === 'confirmed') params.set('status', 'Confirmed');
+                else if (viewMode === 'interested') params.set('status', 'Interested');
+                else if (viewMode === 'not-interested') params.set('status', 'Not Interested');
+                else if (viewMode === 'dropped') params.set('status', 'Dropped');
+                else if (statusFilter !== 'All') params.set('status', statusFilter);
+            } else {
+                if (viewMode === 'all') params.set('status', 'New');
+                else if (viewMode === 'lead-status') params.set('status', 'Follow Up');
+                else if (viewMode === 'invalid') params.set('status', 'Invalid');
+                else if (viewMode === 'dropped') params.set('status', 'Dropped');
+                else if (viewMode === 'payment') params.set('payment_status', 'Advance payment,Partial Payment,Full payment,No Fee');
+                else if (statusFilter !== 'All') {
+                    params.set('status', statusFilter);
+                }
             }
             if (assignedTo !== 'All') params.set('assigned_to', assignedTo);
             if (searchTerm.trim()) params.set('search', searchTerm.trim());
@@ -1793,12 +1804,26 @@ const DomainPage = ({ domain, user }) => {
                                             onChange={(e) => updateStatus(lead.id, e.target.value, null, lead.student_name)}
                                             className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded border border-transparent outline-none cursor-pointer w-fit ${getStatusStyle(lead.status)}`}
                                         >
-                                            <option value="New">New</option>
-                                            <option value="Follow Up">Confirmed Leads</option>
-                                            <option value="Waiting for Confirmation">Waiting for Confirmation</option>
-                                            <option value="Enrolled">Enrolled</option>
-                                            <option value="Dropped">Dropped</option>
-                                            <option value="Invalid">Invalid</option>
+                                        {domain.toLowerCase() === 'franchise' ? (
+                                            <>
+                                                <option value="New">New</option>
+                                                <option value="Contacted">Contacted</option>
+                                                <option value="Waiting for Confirmation">Waiting for Confirmation</option>
+                                                <option value="Confirmed">Confirmed</option>
+                                                <option value="Interested">Interested</option>
+                                                <option value="Not Interested">Not Interested</option>
+                                                <option value="Dropped">Dropped</option>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <option value="New">New</option>
+                                                <option value="Follow Up">Confirmed Leads</option>
+                                                <option value="Waiting for Confirmation">Waiting for Confirmation</option>
+                                                <option value="Enrolled">Enrolled</option>
+                                                <option value="Dropped">Dropped</option>
+                                                <option value="Invalid">Invalid</option>
+                                            </>
+                                        )}
                                         </select>
                                     </td>
                                     <td className="p-2.5">
@@ -2133,8 +2158,15 @@ const DomainPage = ({ domain, user }) => {
                                                      <td className="p-3.5 text-[11.5px] font-bold text-slate-800 whitespace-nowrap leading-tight">
                                                          {r.author}
                                                      </td>
-                                                     <td className="p-3.5 text-[11.5px] whitespace-normal break-words leading-relaxed max-w-xs md:max-w-md">
-                                                         {r.text}
+                                                     <td className="p-3.5 text-[11.5px] whitespace-pre-wrap break-words leading-relaxed max-w-xs md:max-w-md">
+                                                         {(() => {
+                                                             let text = r.text || '';
+                                                             text = text.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+                                                             text = text.replace(/<(br|p|div|li)[^>]*>/gi, '\n');
+                                                             text = text.replace(/<[^>]+>/g, '');
+                                                             text = text.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+                                                             return text.replace(/\n\s*\n/g, '\n\n').trim();
+                                                         })()}
                                                      </td>
                                                      <td className="p-3.5 text-center whitespace-nowrap">
                                                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
@@ -2645,6 +2677,10 @@ const getStatusStyle = (status) => {
         case 'Enrolled': return 'bg-green-100 text-green-700';
         case 'Dropped': return 'bg-slate-200 text-slate-700';
         case 'Invalid': return 'bg-red-100 text-red-700';
+        case 'Contacted': return 'bg-indigo-100 text-indigo-700';
+        case 'Confirmed': return 'bg-emerald-100 text-emerald-700';
+        case 'Interested': return 'bg-purple-100 text-purple-700';
+        case 'Not Interested': return 'bg-rose-100 text-rose-700';
         default: return 'bg-slate-100 text-slate-700';
     }
 };

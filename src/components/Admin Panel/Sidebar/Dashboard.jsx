@@ -15,7 +15,11 @@ import {
     Tooltip,
     ResponsiveContainer,
     BarChart,
-    Bar
+    Bar,
+    PieChart,
+    Pie,
+    Cell,
+    Legend
 } from 'recharts';
 import LoadingScreen from '../Layout/LoadingScreen';
 import Pagination from '../Layout/Pagination';
@@ -39,13 +43,18 @@ const Dashboard = ({ user, onLeadClick }) => {
         todayDropped: 0,
         todayProcessed: 0,
         todayCasTeam: 0,
-        todayCompleted: 0
+        todayCompleted: 0,
+        totalContacted: 0, totalConfirmed: 0, totalInterested: 0, totalNotInterested: 0, totalNew: 0,
+        todayContacted: 0, todayConfirmed: 0, todayInterested: 0, todayNotInterested: 0, todayNew: 0
     });
     const [todayLeads, setTodayLeads] = useState([]);
     const [statusLeads, setStatusLeads] = useState([]);
     const [domains, setDomains] = useState([]);
-    const [globalFilter, setGlobalFilter] = useState('All');
-    const [appliedGlobalFilter, setAppliedGlobalFilter] = useState('All');
+    const { globalActiveDomain } = useOutletContext() || { globalActiveDomain: 'All' };
+    const [localFilter, setLocalFilter] = useState('All');
+    const [appliedLocalFilter, setAppliedLocalFilter] = useState('All');
+    const globalFilter = globalActiveDomain === 'All' ? localFilter : globalActiveDomain;
+    const appliedGlobalFilter = globalActiveDomain === 'All' ? appliedLocalFilter : globalActiveDomain;
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [hasInitialLoaded, setHasInitialLoaded] = useState(false);
@@ -259,14 +268,20 @@ const Dashboard = ({ user, onLeadClick }) => {
         } else {
             // Single Domain or Specific Domain Selected
             let view = 'all';
+            let extraStatus = '';
             if (cardType === 'totalFollowup') view = 'lead-status';
             else if (cardType === 'totalEnrolled') view = 'payment';
             else if (cardType === 'totalCompleted') view = 'all';
             else if (cardType === 'totalPending') view = 'waiting';
             else if (cardType === 'totalInvalid') view = 'invalid';
             else if (cardType === 'totalDropped') view = 'dropped';
+            else if (cardType === 'totalNew') { view = 'lead-status'; extraStatus = '&status=New'; }
+            else if (cardType === 'totalContacted') { view = 'lead-status'; extraStatus = '&status=Contacted'; }
+            else if (cardType === 'totalConfirmed') { view = 'lead-status'; extraStatus = '&status=Confirmed'; }
+            else if (cardType === 'totalInterested') { view = 'lead-status'; extraStatus = '&status=Interested'; }
+            else if (cardType === 'totalNotInterested') { view = 'lead-status'; extraStatus = '&status=Not Interested'; }
 
-            navigate(`/portal/domain/${slug}${buildQuery(['view=' + view])}`);
+            navigate(`/portal/domain/${slug}${buildQuery(['view=' + view + extraStatus])}`);
         }
     };
 
@@ -431,25 +446,45 @@ const Dashboard = ({ user, onLeadClick }) => {
                 return;
             }
 
+            const tEnrolled = statsData.totals.enrolled || 0;
+            const tProcessed = statsData.totals.processed || 0;
+            const tCasTeam = statsData.totals.cas_team || 0;
+            const tCompleted = statsData.totals.completed || 0;
+
+            const pEnrolled = statsData.periods.enrolled || 0;
+            const pProcessed = statsData.periods.processed || 0;
+            const pCasTeam = statsData.periods.cas_team || 0;
+            const pCompleted = statsData.periods.completed || 0;
+
             setStats({
                 totalEnquiry: statsData.totals.enquiry,
                 totalFollowup: statsData.totals.followup,
-                totalEnrolled: statsData.totals.enrolled,
+                totalEnrolled: Math.max(0, tEnrolled - tProcessed),
                 totalPending: statsData.totals.pending,
                 totalInvalid: statsData.totals.invalid,
                 totalDropped: statsData.totals.dropped || 0,
-                totalProcessed: statsData.totals.processed || 0,
-                withCasTeam: statsData.totals.cas_team || 0,
-                totalCompleted: statsData.totals.completed || 0,
+                totalProcessed: Math.max(0, tProcessed - tCasTeam),
+                withCasTeam: Math.max(0, tCasTeam - tCompleted),
+                totalCompleted: tCompleted,
                 todayEnquiry: statsData.periods.enquiry,
                 todayFollowup: statsData.periods.followup,
-                todayEnrolled: statsData.periods.enrolled,
+                todayEnrolled: Math.max(0, pEnrolled - pProcessed),
                 todayPending: statsData.periods.pending,
                 todayInvalid: statsData.periods.invalid,
                 todayDropped: statsData.periods.dropped || 0,
-                todayProcessed: statsData.periods.processed || 0,
-                todayCasTeam: statsData.periods.cas_team || 0,
-                todayCompleted: statsData.periods.completed || 0,
+                todayProcessed: Math.max(0, pProcessed - pCasTeam),
+                todayCasTeam: Math.max(0, pCasTeam - pCompleted),
+                todayCompleted: pCompleted,
+                totalContacted: statsData.totals.contacted || 0,
+                totalConfirmed: statsData.totals.confirmed || 0,
+                totalInterested: statsData.totals.interested || 0,
+                totalNotInterested: statsData.totals.not_interested || 0,
+                totalNew: statsData.totals.new || 0,
+                todayContacted: statsData.periods.contacted || 0,
+                todayConfirmed: statsData.periods.confirmed || 0,
+                todayInterested: statsData.periods.interested || 0,
+                todayNotInterested: statsData.periods.not_interested || 0,
+                todayNew: statsData.periods.new || 0,
             });
 
             const listParams = new URLSearchParams({
@@ -525,6 +560,17 @@ const Dashboard = ({ user, onLeadClick }) => {
             const params = new URLSearchParams({ page, limit: FIN_LEADS_LIMIT });
             if (domain && domain !== 'All') params.append('domain', domain);
             if (payFilter && payFilter !== 'All') params.append('payment_status', payFilter);
+            
+            if (finTimeframe !== 'all') {
+                params.append('timeframe', finTimeframe);
+                if (finTimeframe === 'history') {
+                    params.append('date', finDate);
+                } else if (finTimeframe === 'custom') {
+                    params.append('startDate', finStartDate);
+                    params.append('endDate', finEndDate);
+                }
+            }
+
             const res = await fetch(`${API_BASE_URL_PORTAL}/api/dashboard/financial-leads?${params.toString()}`, {
                 headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
             });
@@ -537,7 +583,7 @@ const Dashboard = ({ user, onLeadClick }) => {
         } finally {
             setFinLeadsLoading(false);
         }
-    }, []);
+    }, [finTimeframe, finDate, finStartDate, finEndDate]);
 
     const openFinLeadsModal = (domain, payFilter = 'All') => {
         setFinLeadsDomain(domain);
@@ -601,7 +647,7 @@ const Dashboard = ({ user, onLeadClick }) => {
         setAppliedTrendStartDate(trendStartDate);
         setAppliedTrendEndDate(trendEndDate);
         setAppliedStaffId(selectedStaffId);
-        setAppliedGlobalFilter(globalFilter);
+        // Global filter is now controlled externally by the Layout header
         setAppliedSourceTypeFilter(sourceTypeFilter);
         setAppliedCompanyFilter(companyFilter);
     };
@@ -663,6 +709,15 @@ const Dashboard = ({ user, onLeadClick }) => {
         }
     }, [finTimeframe, finDate, finStartDate, finEndDate, isSuperAdmin]);
 
+    useEffect(() => {
+        if (isSuperAdmin && appliedGlobalFilter !== 'All') {
+            setFinLeadsDomain(appliedGlobalFilter);
+            setFinLeadsPayFilter('All');
+            setFinLeadsPage(1);
+            fetchFinLeads(appliedGlobalFilter, 'All', 1);
+        }
+    }, [appliedGlobalFilter, isSuperAdmin, fetchFinLeads]);
+
     if (isLoading) {
         return <LoadingScreen message="Loading dashboard data..." fullPage={false} />;
     }
@@ -704,6 +759,7 @@ const Dashboard = ({ user, onLeadClick }) => {
 
     const activeDomainStr = appliedGlobalFilter === 'All' ? (isSuperAdmin ? 'OVERALL' : (user.domain || 'All')) : appliedGlobalFilter;
     const isOverseasActive = typeof activeDomainStr === 'string' && activeDomainStr.toLowerCase().includes('overseas');
+    const isFranchiseActive = typeof activeDomainStr === 'string' && activeDomainStr.toLowerCase().includes('franchise');
 
     return (
         <>
@@ -728,14 +784,15 @@ const Dashboard = ({ user, onLeadClick }) => {
                     </div>
 
                     <div className="flex flex-nowrap items-center gap-3">
-                        {(isAdminTier && domains.length > 0) && (
+                        
+                        {(isAdminTier && domains.length > 0 && globalActiveDomain === 'All') && (
                             <div className="flex items-center gap-2 bg-white border border-slate-200 px-4 py-2 rounded-xl shadow-sm">
                                 <Filter size={14} className="text-slate-400" />
                                 <select
-                                    value={globalFilter}
+                                    value={localFilter}
                                     onChange={(e) => {
-                                        setGlobalFilter(e.target.value);
-                                        setAppliedGlobalFilter(e.target.value);
+                                        setLocalFilter(e.target.value);
+                                        setAppliedLocalFilter(e.target.value);
                                     }}
                                     className="bg-transparent font-bold text-xs outline-none"
                                 >
@@ -924,7 +981,7 @@ const Dashboard = ({ user, onLeadClick }) => {
                             <>
                                 <div className="flex items-center gap-3 border-b border-slate-200 pb-2 mb-4">
                                     <GraduationCap size={18} className="text-emerald-600" />
-                                    <h4 className="text-sm font-black text-slate-700 uppercase tracking-widest">Application & Visa Processing (Post-Enrollment)</h4>
+                                    <h4 className="text-sm font-black text-slate-700 uppercase tracking-widest">Overseas Pipeline Metrics</h4>
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
                                     <StatCard title="Total Application" value={stats.totalEnrolled} icon={<GraduationCap size={24} />} color="bg-gradient-to-br from-emerald-700 to-emerald-500" onClick={() => handleCardClick('totalEnrolled')} />
@@ -945,6 +1002,16 @@ const Dashboard = ({ user, onLeadClick }) => {
                                     <StatCard title="Total Invalid" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
                                 </div>
                             </>
+                        ) : isFranchiseActive ? (
+                            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-7 gap-6">
+                                <StatCard title="Total Leads (New)" value={stats.totalNew} icon={<Users size={24} />} color="bg-gradient-to-br from-blue-700 to-blue-500" onClick={() => handleCardClick('totalNew')} />
+                                <StatCard title="Contacted" value={stats.totalContacted} icon={<PhoneCall size={24} />} color="bg-gradient-to-br from-indigo-600 to-indigo-500" onClick={() => handleCardClick('totalContacted')} />
+                                <StatCard title="Waiting Confirmation" value={stats.totalPending} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-amber-600 to-amber-500" onClick={() => handleCardClick('totalPending')} />
+                                <StatCard title="Confirmed" value={stats.totalConfirmed} icon={<CheckCircle2 size={24} />} color="bg-gradient-to-br from-emerald-600 to-emerald-500" onClick={() => handleCardClick('totalConfirmed')} />
+                                <StatCard title="Interested" value={stats.totalInterested} icon={<TrendingUp size={24} />} color="bg-gradient-to-br from-teal-600 to-teal-500" onClick={() => handleCardClick('totalInterested')} />
+                                <StatCard title="Not Interested" value={stats.totalNotInterested} icon={<XCircle size={24} />} color="bg-gradient-to-br from-rose-600 to-rose-500" onClick={() => handleCardClick('totalNotInterested')} />
+                                <StatCard title="Dropped" value={stats.totalDropped} icon={<UserX size={24} />} color="bg-gradient-to-br from-slate-600 to-slate-500" onClick={() => handleCardClick('totalDropped')} />
+                            </div>
                         ) : (
                             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
                                 <StatCard title="Total Enquiry" value={stats.totalEnquiry} icon={<Users size={24} />} color="bg-gradient-to-br from-rose-700 to-rose-500" onClick={() => handleCardClick('totalEnquiry')} />
@@ -977,6 +1044,16 @@ const Dashboard = ({ user, onLeadClick }) => {
                                     <MiniStatCard title="Invalid" value={stats.todayInvalid} color="text-rose-700" bgColor="bg-rose-100" onClick={() => handleCardClick('totalInvalid', true)} />
                                 </div>
                             </>
+                        ) : isFranchiseActive ? (
+                            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-7 gap-6">
+                                <MiniStatCard title="New" value={stats.todayNew} color="text-blue-600" bgColor="bg-blue-100" onClick={() => handleCardClick('totalNew', true)} />
+                                <MiniStatCard title="Contacted" value={stats.todayContacted} color="text-indigo-600" bgColor="bg-indigo-100" onClick={() => handleCardClick('totalContacted', true)} />
+                                <MiniStatCard title="Waiting Conf." value={stats.todayPending} color="text-amber-600" bgColor="bg-amber-100" onClick={() => handleCardClick('totalPending', true)} />
+                                <MiniStatCard title="Confirmed" value={stats.todayConfirmed} color="text-emerald-600" bgColor="bg-emerald-100" onClick={() => handleCardClick('totalConfirmed', true)} />
+                                <MiniStatCard title="Interested" value={stats.todayInterested} color="text-teal-600" bgColor="bg-teal-100" onClick={() => handleCardClick('totalInterested', true)} />
+                                <MiniStatCard title="Not Interested" value={stats.todayNotInterested} color="text-rose-600" bgColor="bg-rose-100" onClick={() => handleCardClick('totalNotInterested', true)} />
+                                <MiniStatCard title="Dropped" value={stats.todayDropped} color="text-slate-600" bgColor="bg-slate-200" onClick={() => handleCardClick('totalDropped', true)} />
+                            </div>
                         ) : (
                             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
                                 <MiniStatCard
@@ -1028,168 +1105,284 @@ const Dashboard = ({ user, onLeadClick }) => {
             </div>
 
             {/* ===== FINANCIAL ANALYTICS — SUPER ADMIN ONLY ===== */}
-            {isSuperAdmin && financialStats.length > 0 && (
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                    {/* Header */}
-                    <div
-                        className="flex items-center justify-between px-6 py-4 border-b border-slate-100 cursor-pointer group"
-                        onClick={() => setIsFinExpanded(!isFinExpanded)}
-                    >
-                        <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 flex items-center justify-center shadow-sm">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-                            </div>
-                            <div>
-                                <h3 className="text-sm font-black text-slate-800 uppercase tracking-tight">Financial Analytics</h3>
-                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Domain-wise fee collection overview</p>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                            <div className="hidden sm:flex items-center gap-4 text-[10px] font-black uppercase tracking-widest">
-                                <span className="text-emerald-600">₹{financialStats.reduce((s, d) => s + Number(d.paid_amount || 0), 0).toLocaleString('en-IN')} Collected</span>
-                                <span className="text-amber-500">₹{financialStats.reduce((s, d) => s + Number(d.pending_amount || 0), 0).toLocaleString('en-IN')} Pending</span>
-                            </div>
-                            <div 
-                                className="flex items-center gap-2 bg-white border border-slate-200 px-2 py-1 rounded-lg shadow-sm"
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <Filter size={10} className="text-slate-400" />
-                                <select
-                                    value={finTimeframe}
-                                    onChange={(e) => setFinTimeframe(e.target.value)}
-                                    className="bg-transparent font-black text-[9px] outline-none uppercase tracking-wider"
-                                >
-                                    <option value="all">All Time</option>
-                                    <option value="today">Today</option>
-                                    <option value="week">Last 7 Days</option>
-                                    <option value="month">Last 30 Days</option>
-                                    <option value="year">Last Year</option>
-                                    <option value="custom">Custom Range</option>
-                                </select>
-                            </div>
-                            <div className="text-slate-400 group-hover:text-blue-600 transition-colors">
-                                {isFinExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                            </div>
-                        </div>
-                    </div>
+            {(() => {
+                const activeFinancialStats = appliedGlobalFilter === 'All' 
+                    ? financialStats 
+                    : financialStats.filter(d => d.domain === appliedGlobalFilter);
+                
+                if (!isSuperAdmin || activeFinancialStats.length === 0) return null;
+                
+                const totalBilled = activeFinancialStats.reduce((s, d) => s + Number(d.total_fees || 0), 0);
+                const totalCollected = activeFinancialStats.reduce((s, d) => s + Number(d.paid_amount || 0), 0);
+                const totalPending = activeFinancialStats.reduce((s, d) => s + Number(d.pending_amount || 0), 0);
+                
+                const pieData = [
+                    { name: 'Collected', value: totalCollected, color: '#10b981' },
+                    { name: 'Pending', value: totalPending, color: '#f59e0b' }
+                ].filter(d => d.value > 0);
 
-                    {/* Body */}
-                    {isFinExpanded && (
-                        <div className="p-6 animate-in fade-in zoom-in-95 duration-300">
-                            {/* Summary Row */}
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-                                {[
-                                    { label: 'Total Billed', value: financialStats.reduce((s, d) => s + Number(d.total_fees || 0), 0), color: 'text-slate-700', bg: 'bg-slate-50', border: 'border-slate-200' },
-                                    { label: 'Total Collected', value: financialStats.reduce((s, d) => s + Number(d.paid_amount || 0), 0), color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200' },
-                                    { label: 'Pending Dues', value: financialStats.reduce((s, d) => s + Number(d.pending_amount || 0), 0), color: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200' },
-                                    { label: 'Enrolled Leads', value: financialStats.reduce((s, d) => s + Number(d.total_leads || 0), 0), color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-200', isCount: true },
-                                ].map(({ label, value, color, bg, border, isCount }) => (
-                                    <div key={label} className={`${bg} border ${border} rounded-xl p-4 text-center`}>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{label}</p>
-                                        <p className={`text-xl font-black ${color}`}>{isCount ? value.toLocaleString('en-IN') : `₹${value.toLocaleString('en-IN')}`}</p>
-                                    </div>
-                                ))}
-                            </div>
-
-                            {/* Custom Date Range Inputs */}
-                            {finTimeframe === 'custom' && (
-                                <div className="flex items-center gap-4 mb-6 p-4 bg-slate-50 rounded-xl border border-slate-200">
-                                    <div className="flex items-center gap-2">
-                                        <label className="text-[10px] font-black text-slate-600 uppercase tracking-widest">From:</label>
-                                        <input
-                                            type="date"
-                                            value={finStartDate}
-                                            onChange={(e) => setFinStartDate(e.target.value)}
-                                            className="px-2 py-1 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                        />
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <label className="text-[10px] font-black text-slate-600 uppercase tracking-widest">To:</label>
-                                        <input
-                                            type="date"
-                                            value={finEndDate}
-                                            onChange={(e) => setFinEndDate(e.target.value)}
-                                            className="px-2 py-1 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                        />
-                                    </div>
+                return (
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-6">
+                        {/* Header */}
+                        <div
+                            className="flex items-center justify-between px-6 py-4 border-b border-slate-100 cursor-pointer group"
+                            onClick={() => setIsFinExpanded(!isFinExpanded)}
+                        >
+                            <div className="flex items-center gap-3">
+                                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 flex items-center justify-center shadow-sm">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                                 </div>
-                            )}
+                                <div>
+                                    <h3 className="text-sm font-black text-slate-800 uppercase tracking-tight">Financial Analytics {appliedGlobalFilter !== 'All' && <span className="text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full ml-2 border border-emerald-100">{appliedGlobalFilter}</span>}</h3>
+                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{appliedGlobalFilter === 'All' ? 'Domain-wise fee collection overview' : 'Domain specific financial breakdown'}</p>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-3">
+                                <div className="hidden sm:flex items-center gap-4 text-[10px] font-black uppercase tracking-widest">
+                                    <span className="text-emerald-600">₹{totalCollected.toLocaleString('en-IN')} Collected</span>
+                                    <span className="text-amber-500">₹{totalPending.toLocaleString('en-IN')} Pending</span>
+                                </div>
+                                <div 
+                                    className="flex items-center gap-2 bg-white border border-slate-200 px-2 py-1 rounded-lg shadow-sm"
+                                    onClick={(e) => e.stopPropagation()}
+                                >
+                                    <Filter size={10} className="text-slate-400" />
+                                    <select
+                                        value={finTimeframe}
+                                        onChange={(e) => setFinTimeframe(e.target.value)}
+                                        className="bg-transparent font-black text-[9px] outline-none uppercase tracking-wider"
+                                    >
+                                        <option value="all">All Time</option>
+                                        <option value="today">Today</option>
+                                        <option value="week">Last 7 Days</option>
+                                        <option value="month">Last 30 Days</option>
+                                        <option value="year">Last Year</option>
+                                        <option value="custom">Custom Range</option>
+                                    </select>
+                                </div>
+                                
+                                {finTimeframe === 'custom' && (
+                                    <div className="flex items-center gap-2 bg-white border border-slate-200 px-2 py-1 rounded-lg shadow-sm" onClick={e => e.stopPropagation()}>
+                                        <input 
+                                            type="date" 
+                                            value={finStartDate} 
+                                            onChange={(e) => setFinStartDate(e.target.value)} 
+                                            className="bg-transparent font-black text-[9px] outline-none text-slate-600 cursor-pointer" 
+                                        />
+                                        <span className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">To</span>
+                                        <input 
+                                            type="date" 
+                                            value={finEndDate} 
+                                            onChange={(e) => setFinEndDate(e.target.value)} 
+                                            className="bg-transparent font-black text-[9px] outline-none text-slate-600 cursor-pointer" 
+                                        />
+                                    </div>
+                                )}
+                                <div className="text-slate-400 group-hover:text-blue-600 transition-colors">
+                                    {isFinExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                </div>
+                            </div>
+                        </div>
 
-                            {/* Per-Domain Breakdown */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                {financialStats
-                                    .sort((a, b) => Number(b.total_fees || 0) - Number(a.total_fees || 0))
-                                    .map((dom) => {
-                                        const totalFees = Number(dom.total_fees || 0);
-                                        const paidAmount = Number(dom.paid_amount || 0);
-                                        const pendingAmount = Number(dom.pending_amount || 0);
-                                        const collectionPct = totalFees > 0 ? Math.min(100, Math.round((paidAmount / totalFees) * 100)) : 0;
-                                        const paidCount = Number(dom.paid_count || 0);
-                                        const partialCount = Number(dom.partial_count || 0);
-                                        const pendingCount = Number(dom.pending_count || 0);
+                        {/* Body */}
+                        {isFinExpanded && (
+                            <div className="p-6 animate-in fade-in zoom-in-95 duration-300 bg-slate-50/50">
+                                {/* Summary Row */}
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+                                    {[
+                                        { label: 'Total Billed', value: totalBilled, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
+                                        { label: 'Total Collected', value: totalCollected, color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200' },
+                                        { label: 'Pending Dues', value: totalPending, color: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200' },
+                                        { label: 'Enrolled Leads', value: activeFinancialStats.reduce((s, d) => s + Number(d.total_leads || 0), 0), color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-200', isCount: true },
+                                    ].map(({ label, value, color, bg, border, isCount }) => (
+                                        <div key={label} className={`${bg} border ${border} rounded-xl p-4 text-center shadow-sm hover:shadow-md transition-shadow`}>
+                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{label}</p>
+                                            <p className={`text-xl font-black ${color}`}>{isCount ? value.toLocaleString('en-IN') : `₹${value.toLocaleString('en-IN')}`}</p>
+                                        </div>
+                                    ))}
+                                </div>
 
-                                        const domainColors = {
-                                            'IAS Academy': 'from-blue-600 to-blue-400',
-                                            'Overseas': 'from-emerald-600 to-teal-400',
-                                            'Placements': 'from-purple-600 to-violet-400',
-                                            'Techpark': 'from-cyan-600 to-sky-400',
-                                            'Language Hub': 'from-orange-600 to-amber-400',
-                                            'Elite Sports': 'from-rose-600 to-pink-400',
-                                            'Preschool': 'from-yellow-600 to-yellow-400',
-                                            'Startup': 'from-indigo-600 to-indigo-400',
-                                        };
-                                        const barColor = domainColors[dom.domain] || 'from-slate-600 to-slate-400';
+                                {appliedGlobalFilter === 'All' ? (
+                                    /* Per-Domain Breakdown */
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        {financialStats
+                                            .sort((a, b) => Number(b.total_fees || 0) - Number(a.total_fees || 0))
+                                            .map((dom) => {
+                                                const totalFees = Number(dom.total_fees || 0);
+                                                const paidAmount = Number(dom.paid_amount || 0);
+                                                const pendingAmount = Number(dom.pending_amount || 0);
+                                                const collectionPct = totalFees > 0 ? Math.min(100, Math.round((paidAmount / totalFees) * 100)) : 0;
+                                                const paidCount = Number(dom.paid_count || 0);
+                                                const partialCount = Number(dom.partial_count || 0);
+                                                const pendingCount = Number(dom.pending_count || 0);
 
-                                        return (
-                                            <div
-                                                key={dom.domain}
-                                                className="bg-slate-50 rounded-xl p-4 border border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/30 transition-all cursor-pointer group"
-                                                onClick={() => openFinLeadsModal(dom.domain)}
-                                                title={`View leads for ${dom.domain}`}
-                                            >
-                                                <div className="flex items-center justify-between mb-2">
-                                                    <div className="flex items-center gap-2">
-                                                        <div className={`w-2.5 h-2.5 rounded-full bg-gradient-to-br ${barColor} flex-shrink-0`} />
-                                                        <span className="text-xs font-black text-slate-700">Bluestone {dom.domain}</span>
-                                                        <span className="text-[9px] font-bold text-slate-400 bg-white border border-slate-200 px-1.5 py-0.5 rounded-full">{dom.total_leads} leads</span>
-                                                    </div>
-                                                    <div className="flex items-center gap-3 text-[10px] font-black">
-                                                        <span className="text-emerald-600">₹{paidAmount.toLocaleString('en-IN')}</span>
-                                                        <span className="text-slate-300">/</span>
-                                                        <span className="text-slate-500">₹{totalFees.toLocaleString('en-IN')}</span>
-                                                        <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${collectionPct >= 80 ? 'bg-emerald-100 text-emerald-700' : collectionPct >= 40 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
-                                                            {collectionPct}%
-                                                        </span>
-                                                    </div>
-                                                </div>
+                                                const domainColors = {
+                                                    'IAS Academy': 'from-blue-600 to-blue-400',
+                                                    'Overseas': 'from-emerald-600 to-teal-400',
+                                                    'Placements': 'from-purple-600 to-violet-400',
+                                                    'Techpark': 'from-cyan-600 to-sky-400',
+                                                    'Language Hub': 'from-orange-600 to-amber-400',
+                                                    'Elite Sports': 'from-rose-600 to-pink-400',
+                                                    'Preschool': 'from-yellow-600 to-yellow-400',
+                                                    'Startup': 'from-indigo-600 to-indigo-400',
+                                                };
+                                                const barColor = domainColors[dom.domain] || 'from-slate-600 to-slate-400';
 
-                                                {/* Progress Bar */}
-                                                <div className="w-full bg-slate-200 rounded-full h-2 mb-2">
+                                                return (
                                                     <div
-                                                        className={`h-2 rounded-full bg-gradient-to-r ${barColor} transition-all duration-500`}
-                                                        style={{ width: `${collectionPct}%` }}
-                                                    />
-                                                </div>
+                                                        key={dom.domain}
+                                                        className="bg-white rounded-xl p-4 border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/10 transition-all cursor-pointer group shadow-sm"
+                                                        onClick={() => openFinLeadsModal(dom.domain)}
+                                                        title={`View leads for ${dom.domain}`}
+                                                    >
+                                                        <div className="flex items-center justify-between mb-2">
+                                                            <div className="flex items-center gap-2">
+                                                                <div className={`w-2.5 h-2.5 rounded-full bg-gradient-to-br ${barColor} flex-shrink-0`} />
+                                                                <span className="text-xs font-black text-slate-700">Bluestone {dom.domain}</span>
+                                                                <span className="text-[9px] font-bold text-slate-400 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded-full">{dom.total_leads} leads</span>
+                                                            </div>
+                                                            <div className="flex items-center gap-3 text-[10px] font-black">
+                                                                <span className="text-emerald-600">₹{paidAmount.toLocaleString('en-IN')}</span>
+                                                                <span className="text-slate-300">/</span>
+                                                                <span className="text-slate-500">₹{totalFees.toLocaleString('en-IN')}</span>
+                                                                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${collectionPct >= 80 ? 'bg-emerald-100 text-emerald-700' : collectionPct >= 40 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
+                                                                    {collectionPct}%
+                                                                </span>
+                                                            </div>
+                                                        </div>
 
-                                                {/* Payment Status Pill Row */}
-                                                <div className="flex items-center gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
-                                                    <button onClick={() => openFinLeadsModal(dom.domain, 'Full payment')} className="text-[9px] font-black text-emerald-600 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full hover:bg-emerald-200 transition-colors">{paidCount} Full Payment</button>
-                                                    <button onClick={() => openFinLeadsModal(dom.domain, 'Partial Payment')} className="text-[9px] font-black text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full hover:bg-amber-200 transition-colors">{partialCount} Partial Payment</button>
-                                                    <button onClick={() => openFinLeadsModal(dom.domain, 'Pending payment')} className="text-[9px] font-black text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full hover:bg-slate-200 transition-colors">{pendingCount} Pending Payment</button>
-                                                    {pendingAmount > 0 && (
-                                                        <span className="ml-auto text-[9px] font-black text-red-500">₹{pendingAmount.toLocaleString('en-IN')} outstanding</span>
-                                                    )}
+                                                        {/* Progress Bar */}
+                                                        <div className="w-full bg-slate-100 rounded-full h-2 mb-2">
+                                                            <div
+                                                                className={`h-2 rounded-full bg-gradient-to-r ${barColor} transition-all duration-500`}
+                                                                style={{ width: `${collectionPct}%` }}
+                                                            />
+                                                        </div>
+
+                                                        {/* Payment Status Pill Row */}
+                                                        <div className="flex items-center gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
+                                                            <button onClick={() => openFinLeadsModal(dom.domain, 'Full payment')} className="text-[9px] font-black text-emerald-600 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full hover:bg-emerald-200 transition-colors">{paidCount} Full</button>
+                                                            <button onClick={() => openFinLeadsModal(dom.domain, 'Partial Payment')} className="text-[9px] font-black text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full hover:bg-amber-200 transition-colors">{partialCount} Partial</button>
+                                                            <button onClick={() => openFinLeadsModal(dom.domain, 'Pending payment')} className="text-[9px] font-black text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full hover:bg-slate-200 transition-colors">{pendingCount} Pending</button>
+                                                            {pendingAmount > 0 && (
+                                                                <span className="ml-auto text-[9px] font-black text-red-500">₹{pendingAmount.toLocaleString('en-IN')} outstanding</span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                    </div>
+                                ) : (
+                                    /* Single Domain Breakdown (Chart + Table) */
+                                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm col-span-1 flex flex-col items-center justify-center">
+                                            <h4 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-4 w-full text-center">Collection Ratio</h4>
+                                            {totalBilled > 0 ? (
+                                                <div className="h-48 w-full">
+                                                    <ResponsiveContainer width="100%" height="100%">
+                                                        <PieChart>
+                                                            <Pie
+                                                                data={pieData}
+                                                                cx="50%"
+                                                                cy="50%"
+                                                                innerRadius={50}
+                                                                outerRadius={70}
+                                                                paddingAngle={5}
+                                                                dataKey="value"
+                                                            >
+                                                                {pieData.map((entry, index) => (
+                                                                    <Cell key={`cell-${index}`} fill={entry.color} />
+                                                                ))}
+                                                            </Pie>
+                                                            <Tooltip 
+                                                                formatter={(value) => `₹${value.toLocaleString('en-IN')}`}
+                                                                contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                                                            />
+                                                            <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '10px', fontWeight: 'bold' }} />
+                                                        </PieChart>
+                                                    </ResponsiveContainer>
+                                                </div>
+                                            ) : (
+                                                <div className="h-48 w-full flex items-center justify-center text-slate-400 text-xs font-bold italic">No financial data available</div>
+                                            )}
+                                        </div>
+                                        <div className="bg-white rounded-xl border border-slate-200 shadow-sm col-span-1 lg:col-span-2 overflow-hidden flex flex-col">
+                                            <div className="flex items-center justify-between p-3 border-b border-slate-100 bg-slate-50">
+                                                <h4 className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-2">
+                                                    <Users size={12} className="text-emerald-500"/>
+                                                    Financial Leads ({finLeadsTotal})
+                                                </h4>
+                                                <div className="flex gap-2">
+                                                    <select
+                                                        value={finLeadsPayFilter}
+                                                        onChange={e => {
+                                                            const p = e.target.value;
+                                                            setFinLeadsPayFilter(p);
+                                                            setFinLeadsPage(1);
+                                                            fetchFinLeads(appliedGlobalFilter, p, 1);
+                                                        }}
+                                                        className="text-[9px] font-black uppercase tracking-widest border border-slate-200 rounded-lg px-2 py-1 outline-none bg-white"
+                                                    >
+                                                        <option value="All">All Status</option>
+                                                        <option value="Full payment">Full Payment</option>
+                                                        <option value="Partial Payment">Partial Payment</option>
+                                                        <option value="Pending payment">Pending Payment</option>
+                                                        <option value="Advance payment">Advance</option>
+                                                    </select>
                                                 </div>
                                             </div>
-                                        );
-                                    })}
+                                            <div className="flex-1 overflow-auto max-h-[300px]">
+                                                {finLeadsLoading ? (
+                                                    <div className="flex justify-center py-10 text-slate-400"><RefreshCcw size={16} className="animate-spin"/></div>
+                                                ) : finLeadsData.length === 0 ? (
+                                                    <div className="flex justify-center py-10 text-slate-400 text-xs font-bold">No leads found.</div>
+                                                ) : (
+                                                    <table className="w-full text-left border-collapse text-[10px]">
+                                                        <thead className="bg-white sticky top-0 shadow-sm">
+                                                            <tr>
+                                                                <th className="p-2 font-black text-slate-400 uppercase tracking-widest border-b">Candidate</th>
+                                                                <th className="p-2 font-black text-slate-400 uppercase tracking-widest border-b">Category</th>
+                                                                <th className="p-2 font-black text-slate-400 uppercase tracking-widest border-b">Total Fees</th>
+                                                                <th className="p-2 font-black text-slate-400 uppercase tracking-widest border-b">Paid</th>
+                                                                <th className="p-2 font-black text-slate-400 uppercase tracking-widest border-b">Pending</th>
+                                                                <th className="p-2 font-black text-slate-400 uppercase tracking-widest border-b">Status</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {finLeadsData.map((lead) => (
+                                                                <tr key={lead.id} className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer" onClick={() => onLeadClick && onLeadClick(lead)}>
+                                                                    <td className="p-2 font-bold text-slate-700">{lead.student_name} <br/><span className="text-[8px] text-slate-400 font-medium">{lead.lead_code}</span></td>
+                                                                    <td className="p-2 text-slate-600">{lead.category}</td>
+                                                                    <td className="p-2 font-black text-slate-600">₹{Number(lead.total_fees || 0).toLocaleString('en-IN')}</td>
+                                                                    <td className="p-2 font-black text-emerald-600">₹{Number(lead.paid_amount || 0).toLocaleString('en-IN')}</td>
+                                                                    <td className="p-2 font-black text-red-500">₹{Number(lead.pending_amount || 0).toLocaleString('en-IN')}</td>
+                                                                    <td className="p-2">
+                                                                        <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${lead.payment_status === 'Full payment' ? 'bg-emerald-100 text-emerald-700' : lead.payment_status === 'Partial Payment' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
+                                                                            {lead.payment_status || 'Pending'}
+                                                                        </span>
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                )}
+                                            </div>
+                                            <div className="p-2 border-t border-slate-100 bg-white flex justify-between items-center">
+                                                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Page {finLeadsPage} of {Math.ceil(finLeadsTotal/FIN_LEADS_LIMIT) || 1}</span>
+                                                <div className="flex gap-1">
+                                                    <button disabled={finLeadsPage <= 1} onClick={() => { setFinLeadsPage(finLeadsPage - 1); fetchFinLeads(appliedGlobalFilter, finLeadsPayFilter, finLeadsPage - 1); }} className="px-2 py-1 text-[9px] font-black bg-slate-100 text-slate-600 rounded disabled:opacity-50">PREV</button>
+                                                    <button disabled={finLeadsPage >= Math.ceil(finLeadsTotal/FIN_LEADS_LIMIT)} onClick={() => { setFinLeadsPage(finLeadsPage + 1); fetchFinLeads(appliedGlobalFilter, finLeadsPayFilter, finLeadsPage + 1); }} className="px-2 py-1 text-[9px] font-black bg-slate-100 text-slate-600 rounded disabled:opacity-50">NEXT</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* Trends Graph Section */}
+                        )}
+                    </div>
+                );
+            })()}
+{/* Trends Graph Section */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex items-center justify-between w-full">
