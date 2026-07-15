@@ -109,6 +109,7 @@ const LeadDetails = ({ user }) => {
   const [lead, setLead] = useState(null);
   const [remarksDraft, setRemarksDraft] = useState("");
   const [franchiseCommentsDraft, setFranchiseCommentsDraft] = useState("");
+  const [collegeContactsDraft, setCollegeContactsDraft] = useState([]);
   const [paymentDraft, setPaymentDraft] = useState({
     payment_status: "Unpaid",
     total_fees: 0,
@@ -256,6 +257,14 @@ const LeadDetails = ({ user }) => {
 
       setRemarksDraft(json.remarks || "");
       setFranchiseCommentsDraft(json.franchise_comments || "");
+
+      let parsedContacts = [];
+      if (json.college_contacts) {
+        try {
+          parsedContacts = typeof json.college_contacts === 'string' ? JSON.parse(json.college_contacts) : json.college_contacts;
+        } catch(e) {}
+      }
+      setCollegeContactsDraft(Array.isArray(parsedContacts) ? parsedContacts : []);
 
       const refundStatuses = ['Partial refund', 'Fully refund', 'No refund', 'Refund pending'];
       const isDropped = json.status === "Dropped";
@@ -405,6 +414,26 @@ const LeadDetails = ({ user }) => {
       if (!res.ok) throw new Error();
       toast.success("Comments saved", { id: tid, duration: 3000 });
       setLead((prev) => (prev ? { ...prev, franchise_comments: franchiseCommentsDraft } : prev));
+    } catch {
+      toast.error("Save failed", { id: tid, duration: 4000 });
+    }
+  };
+
+  const saveCollegeContacts = async () => {
+    if (!(await confirmToast("Save college contacts?", "Save"))) return;
+    const tid = toast.loading("Saving contacts...");
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({ college_contacts: collegeContactsDraft }),
+      });
+      if (!res.ok) throw new Error();
+      toast.success("Contacts saved", { id: tid, duration: 3000 });
+      setLead((prev) => (prev ? { ...prev, college_contacts: collegeContactsDraft } : prev));
     } catch {
       toast.error("Save failed", { id: tid, duration: 4000 });
     }
@@ -1299,12 +1328,15 @@ const LeadDetails = ({ user }) => {
                 className="overflow-hidden"
               >
                 <div className="p-6 pt-1 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
-                  <InfoRow label="Name" value={lead.student_name || "N/A"} />
+                  <InfoRow label={lead.domain?.toLowerCase() === 'college contacts' ? "Name of the college" : "Name"} value={lead.student_name || "N/A"} />
                   {lead.passport_number && <InfoRow label="Passport" value={lead.passport_number} />}
                   <InfoRow label="Phone" value={lead.phone || "N/A"} />
-                  <InfoRow label="Email" value={lead.email || "N/A"} />
+                  <InfoRow label={lead.domain?.toLowerCase() === 'college contacts' ? "Mail ID" : "Email"} value={lead.email || "N/A"} />
                   <InfoRow label="Domain" value={lead.domain || "N/A"} />
-                  <InfoRow label="Interest" value={lead.interested_in || "General Enquiry"} />
+                  <InfoRow label={lead.domain?.toLowerCase() === 'college contacts' ? "Purpose of visit" : "Category"} value={lead.category || "N/A"} />
+                  {lead.domain?.toLowerCase() !== 'college contacts' && (
+                      <InfoRow label="Interest" value={lead.interested_in || "General Enquiry"} />
+                  )}
                   <InfoRow label="Source" value={lead.source || "N/A"} />
                   <InfoRow label="Source Type" value={(() => {
                     const st = (lead.source_type === 'Franchise') ? 'Franchise' :
@@ -1343,9 +1375,11 @@ const LeadDetails = ({ user }) => {
                       </button>
                     )}
                   </div>
-                  {lead.domain?.toLowerCase() === 'franchise' && (
+                  {(lead.domain?.toLowerCase() === 'franchise' || lead.domain?.toLowerCase() === 'college contacts') && (
                     <div className="pt-6 mt-6 border-t border-slate-100">
-                      <p className="text-[10px] font-bold uppercase text-indigo-400 tracking-widest mb-4">Additional Comments</p>
+                      <p className="text-[10px] font-bold uppercase text-indigo-400 tracking-widest mb-4">
+                        {lead.domain?.toLowerCase() === 'college contacts' ? 'College Comments / Extra Info' : 'Additional Comments'}
+                      </p>
                       <textarea
                         value={franchiseCommentsDraft}
                         onChange={(e) => setFranchiseCommentsDraft(e.target.value)}
@@ -1358,6 +1392,44 @@ const LeadDetails = ({ user }) => {
                       >
                         Save Comments
                       </button>
+                    </div>
+                  )}
+                  {lead.domain?.toLowerCase() === 'college contacts' && (
+                    <div className="pt-6 mt-6 border-t border-slate-100">
+                      <p className="text-[10px] font-bold uppercase text-blue-500 tracking-widest mb-4">Persons & Contacts</p>
+                      <div className="space-y-2">
+                        {collegeContactsDraft.map((contact, idx) => (
+                          <div key={idx} className="flex gap-2 items-center">
+                            <input
+                              type="text"
+                              value={contact.name}
+                              onChange={(e) => {
+                                const newC = [...collegeContactsDraft];
+                                newC[idx].name = e.target.value;
+                                setCollegeContactsDraft(newC);
+                              }}
+                              placeholder="Person Name"
+                              className="flex-1 p-2 border rounded text-xs bg-slate-50/50"
+                            />
+                            <input
+                              type="text"
+                              value={contact.phone}
+                              onChange={(e) => {
+                                const newC = [...collegeContactsDraft];
+                                newC[idx].phone = e.target.value;
+                                setCollegeContactsDraft(newC);
+                              }}
+                              placeholder="Contact Number"
+                              className="flex-1 p-2 border rounded text-xs bg-slate-50/50"
+                            />
+                            <button onClick={() => setCollegeContactsDraft(collegeContactsDraft.filter((_, i) => i !== idx))} className="text-red-500 hover:text-red-600 p-2"><Trash2 size={16} /></button>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex gap-2 mt-4">
+                        <button onClick={() => setCollegeContactsDraft([...collegeContactsDraft, { name: '', phone: '' }])} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs rounded font-bold transition-all">+ Add Contact</button>
+                        <button onClick={saveCollegeContacts} className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs rounded font-bold transition-all">Save Contacts</button>
+                      </div>
                     </div>
                   )}
                 </div>

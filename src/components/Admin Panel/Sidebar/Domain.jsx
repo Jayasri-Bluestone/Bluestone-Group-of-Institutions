@@ -142,6 +142,14 @@ const DomainPage = ({ domain, user }) => {
             return 'All';
         }
     });
+    const [pipelineStatusFilter, setPipelineStatusFilter] = useState(() => {
+        try {
+            const qp = new URLSearchParams(window.location.search);
+            return qp.get('pipeline_status') || 'All';
+        } catch (e) {
+            return 'All';
+        }
+    });
     const [staffList, setStaffList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
@@ -188,6 +196,8 @@ const DomainPage = ({ domain, user }) => {
         }
     });
     const [sourceTypeFilter, setSourceTypeFilter] = useState('All');
+    const [sourceFilter, setSourceFilter] = useState('All');
+    const [availableSources, setAvailableSources] = useState([]);
     const [tableDisplayMode, setTableDisplayMode] = useState('enquiries');
     const [pipelineModalState, setPipelineModalState] = useState({ show: false, status: '', universityName: '', courseName: '', remarks: '', file: null });
     const [agentCompanies, setAgentCompanies] = useState([]);
@@ -416,7 +426,8 @@ const DomainPage = ({ domain, user }) => {
                 drillStartDate,
                 drillEndDate,
                 companyFilter,
-                sourceTypeFilter
+                sourceTypeFilter,
+                sourceFilter
             };
 
             const isFirstLoad = !prevFiltersRef.current.domain;
@@ -488,6 +499,7 @@ const DomainPage = ({ domain, user }) => {
                 });
                 if (categoryFilter !== 'All') params.set('category', categoryFilter);
                 if (interestFilter !== 'All') params.set('interest', interestFilter);
+                if (pipelineStatusFilter !== 'All') params.set('pipeline_status', pipelineStatusFilter);
                 if (assignedTo !== 'All') params.set('assigned_to', assignedTo);
                 if (searchTerm.trim()) params.set('search', searchTerm.trim());
                 if (todayOnly) params.set('today', '1');
@@ -496,6 +508,7 @@ const DomainPage = ({ domain, user }) => {
                 if (drillEndDate) params.set('endDate', drillEndDate);
                 if (companyFilter !== 'All') params.set('company_name', companyFilter);
                 if (sourceTypeFilter !== 'All') params.set('source_type', sourceTypeFilter);
+                if (sourceFilter !== 'All') params.set('source', sourceFilter);
                 const url = `${API_BASE_URL_PORTAL}/api/leads/domain/${encodeURIComponent(finalDomain)}?${params.toString()}`;
                 const res = await fetch(url, {
                     headers: { Authorization: `Bearer ${token}` }
@@ -555,7 +568,8 @@ const DomainPage = ({ domain, user }) => {
             params.set('sortOrder', sortOrder);
             if (categoryFilter !== 'All') params.set('category', categoryFilter);
             if (interestFilter !== 'All') params.set('interest', interestFilter);
-            if (domain.toLowerCase() === 'franchise') {
+            if (pipelineStatusFilter !== 'All') params.set('pipeline_status', pipelineStatusFilter);
+            if (domain.toLowerCase() === 'franchise' || domain.toLowerCase() === 'college contacts') {
                 if (viewMode === 'all') params.set('status', 'New');
                 else if (viewMode === 'contacted') params.set('status', 'Contacted');
                 else if (viewMode === 'waiting') params.set('status', 'Waiting for Confirmation');
@@ -582,6 +596,7 @@ const DomainPage = ({ domain, user }) => {
             if (drillEndDate) params.set('endDate', drillEndDate);
             if (companyFilter !== 'All') params.set('company_name', companyFilter);
             if (sourceTypeFilter !== 'All') params.set('source_type', sourceTypeFilter);
+            if (sourceFilter !== 'All') params.set('source', sourceFilter);
             const url = `${API_BASE_URL_PORTAL}/api/leads/domain/${encodeURIComponent(finalDomain)}?${params.toString()}`;
             const res = await fetch(url, {
                 headers: { Authorization: `Bearer ${token}` }
@@ -608,7 +623,7 @@ const DomainPage = ({ domain, user }) => {
         } finally {
             if (requestId === requestSeqRef.current) setLoading(false);
         }
-    }, [user, domain, pageSize, categoryFilter, interestFilter, statusFilter, searchTerm, viewMode, sortBy, sortOrder, assignedTo, todayOnly, drillDate, drillStartDate, drillEndDate, companyFilter, sourceTypeFilter]);
+    }, [user, domain, pageSize, categoryFilter, interestFilter, statusFilter, searchTerm, viewMode, sortBy, sortOrder, assignedTo, todayOnly, drillDate, drillStartDate, drillEndDate, companyFilter, sourceTypeFilter, sourceFilter, pipelineStatusFilter]);
 
     useEffect(() => {
         // Reset when the focusLeadCode changes (e.g., a new search)
@@ -732,11 +747,18 @@ const DomainPage = ({ domain, user }) => {
         setStatusFilter('All');
         setCategoryFilter('All');
         setInterestFilter('All');
+        setDrillDate(null);
+        setDrillStartDate(null);
+        setDrillEndDate(null);
         setAssignedTo('All');
+        setPipelineStatusFilter('All');
+        setSearchTerm('');
+        setSourceFilter('All');
         setPendingOnly(false);
         setTodayOnly(false);
         setSourceTypeFilter('All');
         setCompanyFilter('All');
+        setSourceFilter('All');
     };
     const deleteLead = async (id, name) => {
         setDeleteRemark("");
@@ -844,11 +866,24 @@ const DomainPage = ({ domain, user }) => {
         const todayQ = qp.get('today');
         const viewQ = qp.get('view');
         const staffQ = qp.get('assignedTo');
+        const companyQ = qp.get('company');
+        const pipelineStatusQ = qp.get('pipeline_status');
         const dateQ = qp.get('date');
         const startQ = qp.get('startDate');
         const endQ = qp.get('endDate');
 
-        const companyQ = qp.get('company');
+        if (companyQ) setCompanyFilter(companyQ);
+        if (staffQ) {
+            setAssignedTo(staffQ);
+        } else {
+            setAssignedTo('All');
+        }
+
+        if (pipelineStatusQ) {
+            setPipelineStatusFilter(pipelineStatusQ);
+        } else {
+            setPipelineStatusFilter('All');
+        }
 
         const normalizedView = (viewQ || 'all').toLowerCase();
         setViewMode(normalizedView === 'pending' ? 'waiting' : normalizedView);
@@ -1068,6 +1103,14 @@ const DomainPage = ({ domain, user }) => {
             const res = await fetch(`${API_BASE_URL_PORTAL}/api/master/full-structure`);
             const json = await res.json();
             setMasterData(json || []);
+
+            const srcRes = await fetch(`${API_BASE_URL_PORTAL}/api/master/sources`, {
+                headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+            });
+            if (srcRes.ok) {
+                const srcJson = await srcRes.json();
+                setAvailableSources(srcJson || []);
+            }
         } catch (err) {
             console.error("Master fetch failed", err);
         }
@@ -1435,6 +1478,7 @@ const DomainPage = ({ domain, user }) => {
                                     <option value="Own">Own</option>
                                     <option value="Agent">Agent</option>
                                     <option value="Franchise">Franchise</option>
+                                    <option value="College Contacts">College Contacts</option>
                                 </select>
                                 <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
                             </div>
@@ -1525,6 +1569,24 @@ const DomainPage = ({ domain, user }) => {
                     </div>
 
                     <div className="flex-1 min-w-[140px]">
+                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Source</label>
+                        <div className="relative group">
+                            <input
+                                list="domain-source-options"
+                                value={sourceFilter === 'All' ? '' : sourceFilter}
+                                onChange={(e) => setSourceFilter(e.target.value || 'All')}
+                                placeholder="Search Sources..."
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all"
+                            />
+                            <datalist id="domain-source-options">
+                                {availableSources.map(s => (
+                                    <option key={s} value={s} />
+                                ))}
+                            </datalist>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 min-w-[140px]">
                         <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Assigned To</label>
                         <div className="relative group">
                             <UserCheck className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" size={14} />
@@ -1543,11 +1605,11 @@ const DomainPage = ({ domain, user }) => {
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2 h-[34px]">
-                        {domain?.toLowerCase().includes('overseas') && (
+                    <div className="flex items-center gap-2 h-[34px] ml-auto">
+                        {domain?.toLowerCase().includes('overseas') && viewMode === 'payment' && (
                             <button
                                 onClick={() => setTableDisplayMode(tableDisplayMode === 'enquiries' ? 'applications' : 'enquiries')}
-                                className={`px-4 py-2 h-full rounded-xl text-xs font-bold transition-colors shadow-sm ${tableDisplayMode === 'applications' ? 'bg-amber-600 text-white hover:bg-amber-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+                                className={`px-4 py-2 h-full rounded-xl text-xs font-bold transition-colors shadow-sm ${tableDisplayMode === 'applications' ? 'bg-amber-600 text-white hover:bg-amber-700' : 'bg-orange-600 text-white hover:bg-orange-700'}`}
                             >
                                 {tableDisplayMode === 'enquiries' ? 'View Applications' : 'View Enquiries'}
                             </button>
@@ -1714,12 +1776,12 @@ const DomainPage = ({ domain, user }) => {
                                         aria-label="Select all leads"
                                     />
                                 </th>
-                                <SortHeader label="Candidate" sortKey="student_name" className="!p-2.5 text-[10px]" />
+                                <SortHeader label={domain.toLowerCase() === 'college contacts' ? "Name of the college" : "Candidate"} sortKey="student_name" className="!p-2.5 text-[10px]" />
                                 <SortHeader label="Phone" sortKey="phone" className="!p-2.5 text-[10px]" />
-                                <SortHeader label="Category" sortKey="category" className="!p-2.5 text-[10px]" />
-                                <SortHeader label="Interest" sortKey="interested_in" className="!p-2.5 text-[10px]" />
+                                <SortHeader label={domain.toLowerCase() === 'college contacts' ? "Purpose of visit" : "Category"} sortKey="category" className="!p-2.5 text-[10px]" />
+                                <SortHeader label={domain.toLowerCase() === 'college contacts' ? "Mail id" : "Interest"} sortKey="interested_in" className="!p-2.5 text-[10px]" />
 
-                                <SortHeader label="Intakes" sortKey="intake" className="!p-2.5 text-[10px]" />
+                                <SortHeader label="Source" sortKey="source" className="!p-2.5 text-[10px]" />
                                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">
                                     {isStaffTier ? 'Assigned By' : 'Assigned To'}
                                 </th>
@@ -1754,10 +1816,12 @@ const DomainPage = ({ domain, user }) => {
                                         <div className="whitespace-normal break-words text-[11px] font-bold text-slate-700 leading-tight">{lead.category || '-'}</div>
                                     </td>
                                     <td className="p-2.5 border-slate-50 border-r">
-                                        <div className="whitespace-normal break-words text-[11px] font-bold text-blue-600 leading-tight">{lead.interested_in || '-'}</div>
+                                        <div className="whitespace-normal break-words text-[11px] font-bold text-blue-600 leading-tight">
+                                            {domain.toLowerCase() === 'college contacts' ? (lead.email || '-') : (lead.interested_in || '-')}
+                                        </div>
                                     </td>
                                     <td className="p-2.5 border-slate-50 border-r">
-                                        <div className="whitespace-normal break-words text-[11px] font-bold text-slate-600 leading-tight">{lead.intake || '-'}</div>
+                                        <div className="whitespace-normal break-words text-[11px] font-bold text-slate-600 leading-tight">{lead.source || '-'}</div>
                                     </td>
                                     <td className="p-2.5 border-r border-slate-50">
                                         {isStaffTier ? (
@@ -1804,7 +1868,7 @@ const DomainPage = ({ domain, user }) => {
                                             onChange={(e) => updateStatus(lead.id, e.target.value, null, lead.student_name)}
                                             className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded border border-transparent outline-none cursor-pointer w-fit ${getStatusStyle(lead.status)}`}
                                         >
-                                        {domain.toLowerCase() === 'franchise' ? (
+                                        {domain.toLowerCase() === 'franchise' || domain.toLowerCase() === 'college contacts' ? (
                                             <>
                                                 <option value="New">New</option>
                                                 <option value="Contacted">Contacted</option>
@@ -1887,7 +1951,7 @@ const DomainPage = ({ domain, user }) => {
 
                         <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
                             <div>
-                                <label className="text-[10px] font-black text-slate-400 uppercase">Student Name</label>
+                                <label className="text-[10px] font-black text-slate-400 uppercase">{domain.toLowerCase() === 'college contacts' ? 'Name of the college' : 'Student Name'}</label>
                                 <input
                                     className="w-full p-2 border rounded-lg text-sm outline-none focus:ring-2 ring-blue-500/20"
                                     value={selectedLead.student_name}
@@ -1896,7 +1960,7 @@ const DomainPage = ({ domain, user }) => {
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="text-[10px] font-black text-slate-400 uppercase">Email</label>
+                                    <label className="text-[10px] font-black text-slate-400 uppercase">{domain.toLowerCase() === 'college contacts' ? 'Mail ID' : 'Email'}</label>
                                     <input
                                         className="w-full p-2 border rounded-lg text-sm"
                                         value={selectedLead.email}
@@ -1914,7 +1978,7 @@ const DomainPage = ({ domain, user }) => {
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="text-[10px] font-black text-slate-400 uppercase">Category</label>
+                                    <label className="text-[10px] font-black text-slate-400 uppercase">{domain.toLowerCase() === 'college contacts' ? 'Purpose of visit' : 'Category'}</label>
                                     <select
                                         className="w-full p-2 border rounded-lg text-sm bg-white"
                                         value={selectedLead.category || ''}
@@ -1935,7 +1999,7 @@ const DomainPage = ({ domain, user }) => {
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="text-[10px] font-black text-slate-400 uppercase">Interested In</label>
+                                    <label className="text-[10px] font-black text-slate-400 uppercase">{domain.toLowerCase() === 'college contacts' ? 'Purpose of visit' : 'Interested In'}</label>
                                     <select
                                         className="w-full p-2 border rounded-lg text-sm bg-white"
                                         value={selectedLead.interested_in || ''}
@@ -1952,13 +2016,13 @@ const DomainPage = ({ domain, user }) => {
                                     </select>
                                 </div>
                             </div>
-                            <div>
-                                <label className="text-[10px] font-black text-slate-400 uppercase">Intake</label>
+                            <div className="space-y-1.5">
+                                <label className="text-[10px] font-black text-slate-400 uppercase">Source</label>
                                 <input
-                                    className="w-full p-2 border rounded-lg text-sm mb-3"
-                                    value={selectedLead.intake || ''}
-                                    onChange={(e) => setSelectedLead({ ...selectedLead, intake: e.target.value })}
-                                    placeholder="e.g. Sept 2026"
+                                    type="text"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:bg-white focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all"
+                                    value={selectedLead.source || ''}
+                                    onChange={(e) => setSelectedLead({ ...selectedLead, source: e.target.value })}
                                 />
                             </div>
                             

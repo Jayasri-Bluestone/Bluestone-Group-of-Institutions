@@ -337,6 +337,8 @@ const BGILeads = ({ user }) => {
   });
   const [companyFilter, setCompanyFilter] = useState('All');
   const [sourceType, setSourceType] = useState('All');
+  const [sourceFilter, setSourceFilter] = useState('All');
+  const [availableSources, setAvailableSources] = useState([]);
   const [agentCompanies, setAgentCompanies] = useState([]);
   const AUTO_REFRESH_MS = 300000; // Updated from 30s to 5m to prevent DB exhaust
 
@@ -455,6 +457,23 @@ const BGILeads = ({ user }) => {
   }, []);
 
   useEffect(() => {
+    const fetchSources = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL_PORTAL}/api/master/sources`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        });
+        if (res.ok) {
+          const json = await res.json();
+          setAvailableSources(json || []);
+        }
+      } catch (err) {
+        console.error("Failed to fetch sources", err);
+      }
+    };
+    fetchSources();
+  }, []);
+
+  useEffect(() => {
     const fetchUsers = async () => {
       try {
         const domainParam = domain && domain !== 'All'
@@ -527,6 +546,7 @@ const BGILeads = ({ user }) => {
         domain,
         sourceType,
         companyFilter,
+        sourceFilter,
         paymentStatus,
         assignedTo,
         todayOnly,
@@ -585,6 +605,7 @@ const BGILeads = ({ user }) => {
         if (drillEndDate) params.set("endDate", drillEndDate);
         if (companyFilter !== "All") params.set("company_name", companyFilter);
         if (sourceType !== "All") params.set("source_type", sourceType);
+        if (sourceFilter !== "All") params.set("source", sourceFilter);
 
         const allRes = await customFetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -674,6 +695,7 @@ const BGILeads = ({ user }) => {
         if (drillEndDate) params.set("endDate", drillEndDate);
         if (companyFilter !== "All") params.set("company_name", companyFilter);
         if (sourceType !== "All") params.set("source_type", sourceType);
+        if (sourceFilter !== "All") params.set("source", sourceFilter);
 
         const allRes = await customFetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -769,6 +791,7 @@ const BGILeads = ({ user }) => {
       if (drillEndDate) params.set("endDate", drillEndDate);
       if (companyFilter !== "All") params.set("company_name", companyFilter);
       if (sourceType !== "All") params.set("source_type", sourceType);
+      if (sourceFilter !== "All") params.set("source", sourceFilter);
 
       const res = await customFetch(`${API_BASE_URL_PORTAL}/api/bgi/leads?${params.toString()}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -1067,7 +1090,7 @@ const BGILeads = ({ user }) => {
   useEffect(() => {
     fetchLeads();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedView.apiView, pageSize, domain, sourceType, companyFilter, paymentStatus, assignedTo, todayOnly, drillDate, drillStartDate, drillEndDate]);
+  }, [resolvedView.apiView, pageSize, domain, sourceType, sourceFilter, companyFilter, paymentStatus, assignedTo, todayOnly, drillDate, drillStartDate, drillEndDate]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -1260,6 +1283,19 @@ const BGILeads = ({ user }) => {
           <option value="Pending payment">Pending payment</option>
         </select>
 
+        <input
+          list="bgi-source-options"
+          value={sourceFilter === 'All' ? '' : sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value || 'All')}
+          placeholder="Search Sources..."
+          className="border border-slate-200 rounded-lg text-sm px-3 py-2 bg-white"
+        />
+        <datalist id="bgi-source-options">
+          {availableSources.map(s => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+
         <select
           value={assignedTo}
           onChange={(e) => setAssignedTo(e.target.value)}
@@ -1399,7 +1435,7 @@ const BGILeads = ({ user }) => {
                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">Category</th>
                 <SortHeader label="Interest" sortKey="interested_in" className="border-r border-slate-100 !p-2.5 text-[10px]" />
 
-                <SortHeader label="Intakes" sortKey="intake" className="border-r border-slate-100 !p-2.5 text-[10px]" />
+                <SortHeader label="Source" sortKey="source" className="border-r border-slate-100 !p-2.5 text-[10px]" />
                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">Remarks</th>
                 <th className="p-2.5 border-r border-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-wider">{isStaffTier ? 'Assigned By' : 'Assigned To'}</th>
                 <SortHeader label="Date & Time" sortKey="created_at" className="border-r border-slate-100 !p-2.5 text-[10px]" />
@@ -1430,7 +1466,7 @@ const BGILeads = ({ user }) => {
                   <td className="p-2.5 text-[11px] font-bold text-slate-700 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.category || "-"}</td>
                   <td className="p-2.5 text-[11px] font-bold text-blue-700 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.interested_in || "-"}</td>
 
-                  <td className="p-2.5 text-[11px] font-bold text-slate-600 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.intake || "-"}</td>
+                  <td className="p-2.5 text-[11px] font-bold text-slate-600 border-r border-slate-50 whitespace-normal break-words leading-tight">{lead.source || "-"}</td>
                   <td
                     className="p-2.5 border-r border-slate-50 min-w-[150px] cursor-pointer group"
                     onClick={() => fetchLeadRemarksHistory(lead.id, lead.student_name)}
@@ -1639,12 +1675,12 @@ const BGILeads = ({ user }) => {
                 </div>
               </div>
               <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase">Intake</label>
+                <label className="text-[10px] font-black text-slate-400 uppercase">Source</label>
                 <input
                   className="w-full p-2 border rounded-lg text-sm mb-3"
-                  value={selectedLead.intake || ""}
-                  onChange={(e) => setSelectedLead({ ...selectedLead, intake: e.target.value })}
-                  placeholder="e.g. Sept 2026"
+                  value={selectedLead.source || ""}
+                  onChange={(e) => setSelectedLead({ ...selectedLead, source: e.target.value })}
+                  placeholder="e.g. Google, Walk-in"
                 />
               </div>
               <div>

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { toast } from 'react-hot-toast';
-import { Plus, Trash2, Edit3, Monitor, Smartphone, Headphones, Box, Search, CheckCircle2, Circle, Plug, Mouse, Keyboard, Briefcase, History, X } from 'lucide-react';
+import { Plus, Trash2, Edit3, Monitor, Smartphone, Headphones, Box, Search, CheckCircle2, Circle, Plug, Mouse, Keyboard, Briefcase, History, X, Download } from 'lucide-react';
 import { API_BASE_URL_PORTAL } from '../../../apiConfig';
 import Pagination from '../Layout/Pagination';
+import { exportToExcel } from '../../../utils/exportExcel';
 
 const AssetManagement = () => {
     const [assets, setAssets] = useState([]);
@@ -302,6 +303,36 @@ const AssetManagement = () => {
         return <Box className="w-8 h-8 text-orange-500" />;
     };
 
+    const handleExportExcel = async () => {
+        const columns = [
+            { header: "Category", accessor: "category", width: 15 },
+            { header: "Asset Name", accessor: "asset_name", width: 20 },
+            { header: "Brand", accessor: "brand", width: 15 },
+            { header: "Model", accessor: "model", width: 20 },
+            { header: "Approx Value (₹)", accessor: "approx_value", width: 15 },
+            { header: "Has Charger", accessor: "has_charger", width: 15 },
+            { header: "Assigned To", accessor: "assigned_to_name", width: 25 },
+            { header: "Custom Assigned Name", accessor: "custom_assigned_name", width: 25 },
+            { header: "Login Username", accessor: "login_username", width: 20 },
+            { header: "Login Password", accessor: "login_password", width: 20 }
+        ];
+
+        const exportData = filteredAssets.map(asset => ({
+            category: asset.category || '-',
+            asset_name: asset.asset_name || '-',
+            brand: asset.brand || '-',
+            model: asset.model || '-',
+            approx_value: asset.approx_value || '-',
+            has_charger: asset.has_charger ? 'Yes' : 'No',
+            assigned_to_name: asset.assigned_to_name || '-',
+            custom_assigned_name: asset.custom_assigned_name || '-',
+            login_username: asset.login_username || '-',
+            login_password: asset.login_password || '-'
+        }));
+
+        await exportToExcel("asset-management.xlsx", columns, exportData);
+    };
+
     if (isLoading) {
         return <div className="p-8 text-center text-slate-500">Loading Asset Management...</div>;
     }
@@ -313,12 +344,20 @@ const AssetManagement = () => {
                     <h1 className="text-2xl font-black text-slate-800">Asset Management</h1>
                     <p className="text-sm text-slate-500">Manage company laptops, mobiles, and accessories</p>
                 </div>
-                <button
-                    onClick={() => handleOpenModal()}
-                    className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-600/20 transition-all"
-                >
-                    <Plus size={18} /> Add Asset
-                </button>
+                <div className="flex items-center gap-3">
+                    <button
+                        onClick={handleExportExcel}
+                        className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 shadow-lg shadow-emerald-600/20 transition-all"
+                    >
+                        <Download size={18} /> Export Excel
+                    </button>
+                    <button
+                        onClick={() => handleOpenModal()}
+                        className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-600/20 transition-all"
+                    >
+                        <Plus size={18} /> Add Asset
+                    </button>
+                </div>
             </div>
 
             {/* Dashboard Stats */}

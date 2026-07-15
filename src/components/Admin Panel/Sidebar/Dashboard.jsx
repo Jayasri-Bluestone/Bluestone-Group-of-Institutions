@@ -271,7 +271,9 @@ const Dashboard = ({ user, onLeadClick }) => {
             let extraStatus = '';
             if (cardType === 'totalFollowup') view = 'lead-status';
             else if (cardType === 'totalEnrolled') view = 'payment';
-            else if (cardType === 'totalCompleted') view = 'all';
+            else if (cardType === 'totalProcessed') { view = 'payment'; extraStatus = '&pipeline_status=processed'; }
+            else if (cardType === 'withCasTeam') { view = 'payment'; extraStatus = '&pipeline_status=cas_team'; }
+            else if (cardType === 'totalCompleted') { view = 'payment'; extraStatus = '&pipeline_status=completed'; }
             else if (cardType === 'totalPending') view = 'waiting';
             else if (cardType === 'totalInvalid') view = 'invalid';
             else if (cardType === 'totalDropped') view = 'dropped';
@@ -759,7 +761,7 @@ const Dashboard = ({ user, onLeadClick }) => {
 
     const activeDomainStr = appliedGlobalFilter === 'All' ? (isSuperAdmin ? 'OVERALL' : (user.domain || 'All')) : appliedGlobalFilter;
     const isOverseasActive = typeof activeDomainStr === 'string' && activeDomainStr.toLowerCase().includes('overseas');
-    const isFranchiseActive = typeof activeDomainStr === 'string' && activeDomainStr.toLowerCase().includes('franchise');
+    const isFranchiseActive = typeof activeDomainStr === 'string' && (activeDomainStr.toLowerCase().includes('franchise') || activeDomainStr.toLowerCase().includes('college contact'));
 
     return (
         <>
@@ -985,8 +987,8 @@ const Dashboard = ({ user, onLeadClick }) => {
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
                                     <StatCard title="Total Application" value={stats.totalEnrolled} icon={<GraduationCap size={24} />} color="bg-gradient-to-br from-emerald-700 to-emerald-500" onClick={() => handleCardClick('totalEnrolled')} />
-                                    <StatCard title="Total Processed" value={stats.totalProcessed} icon={<TrendingUp size={24} />} color="bg-gradient-to-br from-blue-700 to-blue-500" onClick={() => {}} />
-                                    <StatCard title="With CAS Team" value={stats.withCasTeam} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-purple-700 to-purple-500" onClick={() => {}} />
+                                    <StatCard title="Total Processed" value={stats.totalProcessed} icon={<TrendingUp size={24} />} color="bg-gradient-to-br from-blue-700 to-blue-500" onClick={() => handleCardClick('totalProcessed')} />
+                                    <StatCard title="With CAS Team" value={stats.withCasTeam} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-purple-700 to-purple-500" onClick={() => handleCardClick('withCasTeam')} />
                                     <StatCard title="Completed" value={stats.totalCompleted} icon={<CheckCircle2 size={24} />} color="bg-gradient-to-br from-amber-700 to-amber-500" onClick={() => handleCardClick('totalCompleted')} />
                                 </div>
                                 
@@ -1111,6 +1113,11 @@ const Dashboard = ({ user, onLeadClick }) => {
                     : financialStats.filter(d => d.domain === appliedGlobalFilter);
                 
                 if (!isSuperAdmin || activeFinancialStats.length === 0) return null;
+                
+                // Hide financial analytics for Lead Center, Franchise, and College Contacts
+                const hiddenDomains = ['lead center', 'franchise', 'college contacts'];
+                const activeDomainLower = (appliedGlobalFilter || '').toLowerCase();
+                if (hiddenDomains.some(d => activeDomainLower.includes(d))) return null;
                 
                 const totalBilled = activeFinancialStats.reduce((s, d) => s + Number(d.total_fees || 0), 0);
                 const totalCollected = activeFinancialStats.reduce((s, d) => s + Number(d.paid_amount || 0), 0);

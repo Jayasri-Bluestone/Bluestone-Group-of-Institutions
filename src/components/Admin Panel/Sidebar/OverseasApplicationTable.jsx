@@ -45,8 +45,8 @@ const OverseasApplicationTable = ({
                         </th>
                         <th className="p-3.5 border-r border-slate-200 w-12 text-center">ID</th>
                         <th className="p-3.5 border-r border-slate-200 min-w-[200px]">Student Name</th>
-                        <th className="p-3.5 border-r border-slate-200 min-w-[200px]">University Name</th>
-                        <th className="p-3.5 border-r border-slate-200 min-w-[130px] max-w-[150px]">Course Name</th>
+                        <th className="p-3.5 border-r border-slate-200 min-w-[200px]">University Details</th>
+                        <th className="p-3.5 border-r border-slate-200 min-w-[130px] max-w-[150px]">Intake</th>
                         <th className="p-3.5 border-r border-slate-200 min-w-[250px]">Status</th>
                         <th className="p-3.5 border-r border-slate-200 min-w-[100px]">Date Added</th>
                         <th className="p-3.5 border-r border-slate-200 min-w-[100px]">Modified Date</th>
@@ -83,6 +83,18 @@ const OverseasApplicationTable = ({
                                         <p className="text-[10px] font-semibold text-slate-400">Passport No:</p>
                                         <p className="text-[11px] font-bold text-slate-700">{lead.passport_no || lead.passport_number || "-"}</p>
                                     </div>
+                                </div>
+                            </td>
+
+                            {/* University Details */}
+                            <td className="p-3 border-r border-slate-50 align-top">
+                                <div className="space-y-2">
+                                    <p className="text-[11.5px] font-bold text-slate-800">
+                                        {lead.university_name || "-"}
+                                    </p>
+                                    <p className="text-[11px] font-bold text-blue-700 leading-snug whitespace-normal break-words">
+                                        {lead.course_name || "-"}
+                                    </p>
                                     <div className="flex items-center gap-1.5">
                                         <span className="text-[10px] font-semibold text-slate-400">Student ID:</span>
                                         <span className="text-[11px] font-bold text-slate-700">{lead.university_student_id || "-"}</span>
@@ -90,26 +102,12 @@ const OverseasApplicationTable = ({
                                 </div>
                             </td>
 
-                            {/* University Name */}
-                            <td className="p-3 border-r border-slate-50 align-top">
-                                <div className="space-y-2">
-                                    <p className="text-[11.5px] font-bold text-slate-800">
-                                        {lead.university_name || "-"}
-                                    </p>
-
-                                </div>
-                            </td>
-
-                            {/* Course Name */}
+                            {/* Intake */}
                             <td className="p-3 border-r border-slate-50 align-top max-w-[150px]">
                                 <div className="space-y-2">
-                                    <p className="text-[11.5px] font-bold text-blue-700 leading-snug whitespace-normal break-words">
-                                        {lead.course_name || "-"}
+                                    <p className="text-[11.5px] font-bold text-slate-700 whitespace-normal break-words mt-1">
+                                        {lead.intake || "-"}
                                     </p>
-                                    <div className="space-y-0.5">
-                                        <p className="text-[10px] font-semibold text-slate-400">Intake:</p>
-                                        <p className="text-[11px] font-bold text-slate-700">{lead.intake || "-"}</p>
-                                    </div>
                                 </div>
                             </td>
 

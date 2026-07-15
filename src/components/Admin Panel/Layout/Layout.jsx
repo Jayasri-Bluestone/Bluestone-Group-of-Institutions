@@ -476,11 +476,12 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
 
   const validateForm = () => {
     const errors = {};
+    const isCollegeContacts = enquiryData.domain === "College Contacts" || enquiryData.domain === "College Contact";
     // Name validation
     if (!enquiryData.firstName.trim()) {
-      errors.firstName = "First name is required";
+      errors.firstName = isCollegeContacts ? "College name is required" : "First name is required";
     }
-    if (!enquiryData.lastName.trim()) {
+    if (!enquiryData.lastName.trim() && !isCollegeContacts) {
       errors.lastName = "Last name is required";
     }
     const phoneRegex = /^\+?[0-9\s-]{7,20}$/;
@@ -498,7 +499,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     }
     // Domain & Interest validation
     if (!enquiryData.domain) errors.domain = "Please select a domain";
-    if (!enquiryData.interested_in)
+    if (!enquiryData.interested_in && !isCollegeContacts)
       errors.interested_in = "Please select an interest";
     setValidationErrors(errors);
     return Object.keys(errors).length === 0;
@@ -547,6 +548,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     source: "",
     interested_in: "",
     remarks: "",
+    college_contacts: []
   });
   const fetchAllNotifications = async () => {
     try {
@@ -1040,7 +1042,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     const currentCompany = qp.get('company');
     const compParam = (domainName === 'Lead Center' && currentCompany) ? `&company=${encodeURIComponent(currentCompany)}` : '';
 
-    if (domainName && domainName.toLowerCase() === 'franchise') {
+    if (domainName && (domainName.toLowerCase() === 'franchise' || domainName.toLowerCase() === 'college contacts' || domainName.toLowerCase() === 'college contact')) {
       return [
         { name: "New", path: `${domainPath}?view=all${compParam}` },
         { name: "Contacted", path: `${domainPath}?view=contacted${compParam}` },
@@ -2098,7 +2100,7 @@ ${isSelected
                 {/* CATEGORY SELECTION */}
                 <div className="space-y-1">
                   <label className="text-[10px] font-black text-slate-400 uppercase">
-                    Category
+                    {enquiryData.domain === 'College Contacts' ? 'Purpose of visit' : 'Category'}
                   </label>
                   <select
                     value={enquiryData.category}
@@ -2129,9 +2131,10 @@ ${isSelected
                   )}
                 </div>
                 {/* INTEREST */}
+                {enquiryData.domain !== 'College Contacts' && (
                 <div className="space-y-1">
                   <label className="text-[10px] font-black text-slate-400 uppercase">
-                    Interested In
+                    {enquiryData.domain === 'College Contacts' ? 'Purpose of visit' : 'Interested In'}
                   </label>
                   {enquiryData.category === "Other" ? (
                     <input
@@ -2177,13 +2180,14 @@ ${isSelected
                     </p>
                   )}
                 </div>
+                )}
                 {/* Name and Phone Row */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex gap-2 w-full">
-                    <div className="space-y-1 w-1/2">
+                    <div className={`space-y-1 ${enquiryData.domain === 'College Contacts' ? 'w-full' : 'w-1/2'}`}>
                       <input
                         type="text"
-                        placeholder="First Name"
+                        placeholder={enquiryData.domain === 'College Contacts' ? 'Name of the college' : 'First Name'}
                         value={enquiryData.firstName}
                         onChange={(e) => {
                           setValidationErrors((prev) => ({
@@ -2203,6 +2207,7 @@ ${isSelected
                         </p>
                       )}
                     </div>
+                    {enquiryData.domain !== 'College Contacts' && (
                     <div className="space-y-1 w-1/2">
                       <input
                         type="text"
@@ -2226,6 +2231,7 @@ ${isSelected
                         </p>
                       )}
                     </div>
+                    )}
                   </div>
                   <div className="flex gap-2 w-full">
                     <div className="space-y-1 w-1/2">
@@ -2287,7 +2293,7 @@ ${isSelected
                   <div className="space-y-1">
                     <input
                       type="email"
-                      placeholder="Email Address"
+                      placeholder={enquiryData.domain === 'College Contacts' ? "Mail ID" : "Email Address"}
                       value={enquiryData.email}
                       onChange={(e) => {
                         setValidationErrors((prev) => ({ ...prev, email: null }));
@@ -2320,6 +2326,41 @@ ${isSelected
                   className="w-full p-2.5 border rounded-lg text-sm bg-gray-50 resize-none"
                   rows="3"
                 />
+                {enquiryData.domain === 'College Contacts' && (
+                  <div className="pt-2 border-t border-slate-100">
+                    <p className="text-[10px] font-bold uppercase text-slate-400 mb-2">Persons & Contacts</p>
+                    <div className="space-y-2">
+                      {enquiryData.college_contacts?.map((contact, idx) => (
+                        <div key={idx} className="flex gap-2 items-center">
+                          <input
+                            type="text"
+                            value={contact.name}
+                            onChange={(e) => {
+                              const newC = [...(enquiryData.college_contacts || [])];
+                              newC[idx].name = e.target.value;
+                              setEnquiryData({ ...enquiryData, college_contacts: newC });
+                            }}
+                            placeholder="Person Name"
+                            className="flex-1 p-2 border rounded-lg text-xs bg-gray-50"
+                          />
+                          <input
+                            type="text"
+                            value={contact.phone}
+                            onChange={(e) => {
+                              const newC = [...(enquiryData.college_contacts || [])];
+                              newC[idx].phone = e.target.value;
+                              setEnquiryData({ ...enquiryData, college_contacts: newC });
+                            }}
+                            placeholder="Contact Number"
+                            className="flex-1 p-2 border rounded-lg text-xs bg-gray-50"
+                          />
+                          <button type="button" onClick={() => setEnquiryData({...enquiryData, college_contacts: enquiryData.college_contacts.filter((_, i) => i !== idx)})} className="text-red-500 hover:text-red-600 p-1"><X size={16} /></button>
+                        </div>
+                      ))}
+                    </div>
+                    <button type="button" onClick={() => setEnquiryData({...enquiryData, college_contacts: [...(enquiryData.college_contacts || []), { name: '', phone: '' }]})} className="mt-2 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs rounded-lg font-bold transition-all">+ Add Contact</button>
+                  </div>
+                )}
                 <button
                   type="submit"
                   disabled={isSubmitting}
