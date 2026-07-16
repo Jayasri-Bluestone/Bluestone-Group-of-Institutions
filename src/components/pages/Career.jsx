@@ -64,12 +64,14 @@ export function CareersPage({ jobs = [] }) {
     const loadingToast = toast.loading("Submitting application...");
     const data = new FormData(e.currentTarget);
     if (selectedJob) data.append('job_title', selectedJob.title);
+    else data.append('job_title', 'General Application');
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/jobs/apply`, { method: 'POST', body: data });
       if (res.ok) {
         toast.success("Application submitted!", { id: loadingToast });
         setIsModalOpen(false);
+        e.target.reset();
       } else {
         toast.error("Submission failed.", { id: loadingToast });
       }
@@ -81,7 +83,7 @@ export function CareersPage({ jobs = [] }) {
   };
 
   return (
-    <div className="pt-32 pb-20 bg-gray-50 min-h-screen font-sans">
+    <div className="pt-32 pb-20 bg-red-50 min-h-screen font-sans">
       <SEO 
         title="Careers" 
         description="Join the team of innovators at Bluestone Group of Institutions. Explore current job openings and start your career journey with a leading business conglomerate."
@@ -169,22 +171,41 @@ export function CareersPage({ jobs = [] }) {
       </motion.div>
     ))}
   </div>
+) : jobs.length === 0 ? (
+  /* --- NO OPENINGS UPLOAD FORM --- */
+  <motion.div 
+    initial={{ opacity: 0 }} 
+    animate={{ opacity: 1 }} 
+    className="max-w-2xl mx-auto py-12 px-8 bg-white rounded-[3rem] border border-gray-100 shadow-xl"
+  >
+    <div className="text-center mb-8">
+      <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
+        <Briefcase className="text-red-600" size={32} />
+      </div>
+      <h3 className="text-3xl font-black text-gray-900 mb-2">General Application</h3>
+      <p className="text-gray-500">We are always looking for great talent to join our team. Drop your resume below!</p>
+    </div>
+    <form className="space-y-4" onSubmit={handleSubmit}>
+        <div className="relative"><User className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" size={18} /><input name="fullName" type="text" placeholder="Full Name" className="w-full pl-12 pr-4 py-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-red-500" required /></div>
+        <div className="relative"><Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" size={18} /><input name="email" type="email" placeholder="Email Address" className="w-full pl-12 pr-4 py-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-red-500" required /></div>
+        <div className="relative"><Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" size={18} /><input name="phone" type="tel" placeholder="Phone Number" className="w-full pl-12 pr-4 py-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-red-500" required /></div>
+        <div className="relative"><FileText className="absolute left-4 top-4 text-gray-400" size={18} /><textarea name="message" rows="3" placeholder="Briefly tell us about your expertise..." className="w-full pl-12 pr-4 py-3 bg-gray-50 border border-gray-100 rounded-xl outline-none focus:border-red-500 transition-all resize-none"></textarea></div>
+        <div className="pt-2"><label className="text-[10px] font-black text-gray-400 uppercase mb-3 block tracking-widest">Resume (PDF)</label><input name="resume" type="file" accept=".pdf" required className="text-sm cursor-pointer w-full text-gray-400" /></div>
+        <button disabled={isSubmitting} className="w-full py-5 mt-4 rounded-2xl font-black text-white bg-red-600 hover:bg-red-700 shadow-xl shadow-red-100 transition-all active:scale-95">{isSubmitting ? 'SENDING...' : 'SUBMIT RESUME'}</button>
+    </form>
+  </motion.div>
 ) : (
-  /* --- NO OPENINGS STATE --- */
+  /* --- NO FILTER RESULTS STATE --- */
   <motion.div 
     initial={{ opacity: 0 }} 
     animate={{ opacity: 1 }} 
     className="text-center py-20 bg-white rounded-[3rem] border-2 border-dashed border-gray-200"
   >
     <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-6">
-      <Briefcase className="text-gray-300" size={40} />
+      <Search className="text-gray-300" size={40} />
     </div>
-    <h3 className="text-2xl font-bold text-gray-900 mb-2">No Current Openings</h3>
-    <p className="text-gray-500 max-w-sm mx-auto mb-8">
-      {searchQuery || filterCategory !== 'All' 
-        ? "We couldn't find any jobs matching your current filters." 
-        : "We don't have any open positions at the moment, but we're always looking for talent!"}
-    </p>
+    <h3 className="text-2xl font-bold text-gray-900 mb-2">No Matches Found</h3>
+    <p className="text-gray-500 max-w-sm mx-auto mb-8">We couldn't find any jobs matching your current filters.</p>
     <Button 
       onClick={() => {setSearchQuery(''); setFilterCategory('All');}}
       className="bg-gray-900 text-white px-8 py-4 rounded-xl hover:bg-red-600 transition-colors"

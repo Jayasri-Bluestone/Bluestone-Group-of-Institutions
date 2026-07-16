@@ -101,12 +101,12 @@ export function Contact() {
     const loadingToast = toast.loading("Sending your inquiry...");
 
     try {
-      const payload = { 
+      const payload = {
         ...formData,
         name: `${formData.firstName} ${formData.lastName}`.trim(),
         passport_number: formData.passportNumber
       };
-      
+
       delete payload.firstName;
       delete payload.lastName;
       delete payload.passportNumber;
@@ -145,9 +145,9 @@ export function Contact() {
   };
 
   return (
-    <section id="contact" className="py-24 bg-white relative overflow-hidden">
-      <SEO 
-        title="Contact Us" 
+    <section id="contact" className="py-24 bg-red-50 relative overflow-hidden">
+      <SEO
+        title="Contact Us"
         description="Get in touch with Bluestone Group of Institutions. Reach out to our strategic team for inquiries regarding education, consulting, technology, and more."
       />
       <motion.div
@@ -206,13 +206,13 @@ export function Contact() {
 
           {/* Right Side: Form */}
           <div className="lg:w-2/3">
-            <motion.div className="bg-slate-50 rounded-[2.5rem] p-8 md:p-12 border border-slate-100 shadow-xl">
+            <motion.div className="bg-slate-100 rounded-[2.5rem] p-8 md:p-12 border border-slate-100 shadow-xl">
               <form onSubmit={handleSubmit} className="space-y-6">
 
                 {/* Name Row */}
                 <div className="grid md:grid-cols-2 gap-6">
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">First Name *</label>
+                    <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">First Name *</label>
                     <Input
                       className={`h-14 rounded-xl border-slate-200 focus:ring-2 ${errors.firstName ? 'border-red-500 bg-red-50/30' : ''}`}
                       value={formData.firstName}
@@ -225,7 +225,7 @@ export function Contact() {
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Last Name *</label>
+                    <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">Last Name *</label>
                     <Input
                       className={`h-14 rounded-xl border-slate-200 focus:ring-2 ${errors.lastName ? 'border-red-500 bg-red-50/30' : ''}`}
                       value={formData.lastName}
@@ -241,7 +241,7 @@ export function Contact() {
                 {/* Phone & Conditional Passport Row */}
                 <div className={`grid ${formData.domain && formData.domain.toLowerCase().includes('overseas') ? 'md:grid-cols-2' : 'md:grid-cols-1'} gap-6`}>
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Phone Number *</label>
+                    <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">Phone Number *</label>
                     <Input
                       placeholder="+91"
                       className={`h-14 rounded-xl border-slate-200 ${errors.phone ? 'border-red-500 bg-red-50/30' : ''}`}
@@ -256,7 +256,7 @@ export function Contact() {
 
                   {formData.domain && formData.domain.toLowerCase().includes('overseas') && (
                     <div className="space-y-2">
-                      <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Passport Number *</label>
+                      <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">Passport Number *</label>
                       <Input
                         className={`h-14 rounded-xl border-slate-200 ${errors.passportNumber ? 'border-red-500 bg-red-50/30' : ''}`}
                         value={formData.passportNumber}
@@ -272,7 +272,7 @@ export function Contact() {
 
                 <div className="grid md:grid-cols-3 gap-6">
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Domain *</label>
+                    <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">Domain *</label>
                     <select
                       value={formData.domain}
                       onChange={(e) => {
@@ -295,7 +295,7 @@ export function Contact() {
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Category *</label>
+                    <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">Category *</label>
                     <select
                       value={formData.category}
                       disabled={!formData.domain}
@@ -318,7 +318,7 @@ export function Contact() {
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Interested In *</label>
+                    <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">Interested In *</label>
                     <select
                       value={formData.interested_in}
                       disabled={!formData.category}
@@ -341,7 +341,7 @@ export function Contact() {
 
                 {/* Email Field */}
                 <div className="space-y-2">
-                  <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Email Address *</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">Email Address *</label>
                   <Input
                     type="email"
                     className={`h-14 rounded-xl border-slate-200 ${errors.email ? 'border-red-500 bg-red-50/30' : ''}`}
@@ -356,7 +356,7 @@ export function Contact() {
 
                 {/* Message Field */}
                 <div className="space-y-2">
-                  <label className="text-[10px] font-bold uppercase text-slate-400 ml-1">Message (Optional)</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-800 ml-1">Message (Optional)</label>
                   <Textarea
                     className="min-h-[100px] rounded-xl border-slate-200"
                     value={formData.message}
@@ -364,7 +364,7 @@ export function Contact() {
                   />
                 </div>
 
-                <Button type="submit" className="w-full h-16 bg-slate-900 hover:bg-red-600 text-white rounded-xl font-black text-lg shadow-lg transition-all group">
+                <Button type="submit" className="w-full h-16 bg-red-600 hover:bg-red-500 text-white rounded-xl font-black text-lg shadow-lg transition-all group">
                   Submit Inquiry
                 </Button>
               </form>

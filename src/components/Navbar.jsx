@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X, ChevronDown, GraduationCap, Plane, BookOpen, Briefcase, Building2, Trophy, Languages, Lightbulb, MoreHorizontal, Users } from 'lucide-react';
 import { Button } from './ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
-import Logo from "../assets/logo.png";
+import Logo from "../assets/BGOI Logo.png";
 
 export function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -55,16 +55,8 @@ export function Navbar() {
           
           {/* Logo Section - Responsive widths */}
           <Link to="/" className="flex items-center group shrink-0">
-            <img src={Logo} alt="Logo" className="w-8 h-8 md:w-10 md:h-10 object-contain transition-transform group-hover:scale-105" />
-            <div className="ml-2 md:ml-3 flex flex-col">
-              <span className="text-sm md:text-base lg:text-lg font-extrabold bg-gradient-to-r from-red-600 to-red-700 bg-clip-text text-transparent leading-none">
-                BLUESTONE GROUP
-              </span>
-              {/* Hide subtext on smaller tablets to prevent push-out */}
-              <span className="hidden lg:block text-[10px] font-bold text-gray-500 tracking-widest mt-0.5">
-                OF INSTITUTIONS
-              </span>
-            </div>
+            <img src={Logo} alt="Logo" className="h-12 md:h-16 w-auto object-contain transition-transform group-hover:scale-105" />
+            
           </Link>
 
           {/* Navigation - Tablet logic: use smaller gaps and hide button if needed */}

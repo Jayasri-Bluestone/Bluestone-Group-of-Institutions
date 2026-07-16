@@ -64,7 +64,8 @@ const SETTINGS_PATHS = [
   "/portal/master",
   "/portal/efficiency",
   "/portal/deleted-enquiries",
-  "/portal/location-tracking"
+  "/portal/location-tracking",
+  "/portal/media"
 ];
 
 const Layout = ({ user, onLogout, onUpdateUser }) => {
@@ -481,9 +482,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     if (!enquiryData.firstName.trim()) {
       errors.firstName = isCollegeContacts ? "College name is required" : "First name is required";
     }
-    if (!enquiryData.lastName.trim() && !isCollegeContacts) {
-      errors.lastName = "Last name is required";
-    }
+    // Last name validation removed - it is now optional
     const phoneRegex = /^\+?[0-9\s-]{7,20}$/;
     if (!enquiryData.phone) {
       errors.phone = "Phone number is required";
@@ -982,6 +981,12 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       path: "/portal/master",
       icon: { icon: <Database size={20} className="text-emerald-600" />, colorClass: "text-emerald-600", bgClass: "bg-emerald-50", borderClass: "border-emerald-600" },
       visible: isSuperAdmin,
+    },
+    {
+      name: "Media Management",
+      path: "/portal/media",
+      icon: { icon: <Fa6Icons.FaImages size={20} className="text-cyan-600" />, colorClass: "text-cyan-600", bgClass: "bg-cyan-50", borderClass: "border-cyan-600" },
+      visible: isAdminTier,
     },
     {
       name: "User Efficiency",

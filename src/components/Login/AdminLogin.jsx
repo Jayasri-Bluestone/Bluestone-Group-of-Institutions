@@ -68,7 +68,7 @@ export function AdminLogin() {
                 type="text"
                 placeholder="Username"
                 className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none transition-all"
-                onChange={(e) => setCredentials({ ...credentials, username: e.target.value })}
+                onChange={(e) => setCredentials(prev => ({ ...prev, username: e.target.value }))}
               />
             </div>
             <div className="relative">
@@ -77,7 +77,7 @@ export function AdminLogin() {
                 type={showPassword ? "text" : "password"}
                 placeholder="Password"
                 className="w-full pl-11 pr-12 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none transition-all"
-                onChange={(e) => setCredentials({ ...credentials, password: e.target.value })}
+                onChange={(e) => setCredentials(prev => ({ ...prev, password: e.target.value }))}
               />
               <button 
                 type="button" 

@@ -103,7 +103,7 @@ const LoginPage = ({ onLoginSuccess }) => {
                   <div className="relative z-10 w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-4 backdrop-blur-sm border border-white/30 shadow-inner">
                     <RiAdminFill size={32} />
                   </div>
-          <h1 className="relative z-10 text-2xl font-black text-white tracking-tighter uppercase">BLUESTONE</h1>
+          <h1 className="relative z-10 text-2xl font-black text-white tracking-tighter uppercase">BLUESTONE 360</h1>
         </div>
 
         <form onSubmit={handleSubmit} className="p-8 space-y-5">

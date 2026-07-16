@@ -44,7 +44,7 @@ export function GalleryPage() {
   }, [filter, photos]);
 
   return (
-    <main className="min-h-screen pt-28 pb-20 bg-gray-50/50">
+    <main className="min-h-screen pt-28 pb-20 bg-red-50">
       <SEO 
         title="Gallery" 
         description="Explore the moments and milestones at Bluestone Group of Institutions through our gallery. Images from IAS Academy, Tech Park, events, and more."

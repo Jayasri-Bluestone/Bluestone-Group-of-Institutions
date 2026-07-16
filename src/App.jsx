@@ -14,6 +14,7 @@ import { OurPeople } from './components/OurPeople';
 import { Logos } from './components/Logos';
 import { Contact } from './components/Contact';
 import { Footer } from './components/Footer';
+import { WhatsAppFloat } from './components/WhatsAppFloat';
 import AboutBluestone from './components/AboutBluestone';
 import SEO from './components/SEO';
 
@@ -133,12 +134,13 @@ const LeadDetailsResolver = ({ user }) => {
 
 // Public Layout Wrapper
 const PublicLayout = () => (
-  <div className="min-h-screen flex flex-col">
+  <div className="min-h-screen flex flex-col relative">
     <Navbar />
     <main className="flex-grow">
       <Outlet />
     </main>
     <Footer />
+    <WhatsAppFloat />
   </div>
 );
 

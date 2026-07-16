@@ -76,11 +76,12 @@ export function Hero() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.2 }}
-            className="text-5xl sm:text-6xl lg:text-7xl font-bold text-gray-900 mb-6 leading-tight"
+            className="text-3xl sm:text-4xl lg:text-6xl font-bold text-gray-900 mb-6 leading-tight"
           >
-            Building Tomorrow's <br />
+            Building <br />
             <span className="bg-gradient-to-r from-red-600 via-rose-500 to-red-700 bg-clip-text text-transparent">
-              Success Today
+              Tomorrow's Success 
+              <span className='text-black'> Today</span>
             </span>
           </motion.h1>
 
@@ -88,7 +89,7 @@ export function Hero() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.4 }}
-            className="text-xl sm:text-2xl text-gray-700 mb-8 leading-relaxed"
+            className="text-sm sm:text-xl text-gray-700 mb-8 leading-relaxed"
           >
             Bluestone Group of Institutions is a premier business conglomerate committed to excellence, innovation, and sustainable growth across diverse industries.
           </motion.p>

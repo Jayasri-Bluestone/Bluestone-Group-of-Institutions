@@ -74,6 +74,7 @@ const Dashboard = ({ user, onLeadClick }) => {
     const [finLeadsTotal, setFinLeadsTotal] = useState(0);
     const [finLeadsPage, setFinLeadsPage] = useState(1);
     const [finLeadsLoading, setFinLeadsLoading] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
     const FIN_LEADS_LIMIT = 20;
 
     // Helper to get today's date in IST (YYYY-MM-DD)
@@ -593,6 +594,76 @@ const Dashboard = ({ user, onLeadClick }) => {
         setFinLeadsPage(1);
         setFinLeadsModal(true);
         fetchFinLeads(domain, payFilter, 1);
+    };
+
+    const exportFinLeadsToCSV = async () => {
+        setIsExporting(true);
+        try {
+            const params = new URLSearchParams({ page: 1, limit: 100000 }); // Large limit to get all
+            if (finLeadsDomain && finLeadsDomain !== 'All') params.append('domain', finLeadsDomain);
+            if (finLeadsPayFilter && finLeadsPayFilter !== 'All') params.append('payment_status', finLeadsPayFilter);
+            
+            if (finTimeframe !== 'all') {
+                params.append('timeframe', finTimeframe);
+                if (finTimeframe === 'history') {
+                    params.append('date', finDate);
+                } else if (finTimeframe === 'custom') {
+                    params.append('startDate', finStartDate);
+                    params.append('endDate', finEndDate);
+                }
+            }
+
+            const res = await fetch(`${API_BASE_URL_PORTAL}/api/dashboard/financial-leads?${params.toString()}`, {
+                headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+            });
+            const json = await res.json();
+            const exportData = Array.isArray(json.data) ? json.data : [];
+            
+            if (exportData.length === 0) {
+                alert('No data to export.');
+                return;
+            }
+
+            const headers = ['Lead Code', 'Student Name', 'Phone', 'Email', 'Domain', 'Category', 'Course', 'Assigned To', 'Status', 'Payment Status', 'Total Fees', 'Paid Amount', 'Pending Amount', 'Refund Status', 'Refund Amount'];
+            
+            const csvRows = [headers.join(',')];
+            
+            exportData.forEach(lead => {
+                const row = [
+                    lead.lead_code || '',
+                    `"${(lead.student_name || '').replace(/"/g, '""')}"`,
+                    lead.phone || '',
+                    lead.email || '',
+                    lead.domain || '',
+                    lead.category || '',
+                    `"${(lead.interested_in || '').replace(/"/g, '""')}"`,
+                    `"${(lead.assigned_to_name || '').replace(/"/g, '""')}"`,
+                    lead.status || '',
+                    lead.payment_status || '',
+                    lead.total_fees || 0,
+                    lead.paid_amount || 0,
+                    lead.pending_amount || 0,
+                    lead.refund_status || '',
+                    lead.refund_amount || 0
+                ];
+                csvRows.push(row.join(','));
+            });
+
+            const blob = new Blob([csvRows.join('\n')], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.setAttribute('hidden', '');
+            a.setAttribute('href', url);
+            a.setAttribute('download', `financial_leads_${finLeadsDomain}_${finLeadsPayFilter}_${new Date().getTime()}.csv`);
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        } catch (err) {
+            console.error('Export failed:', err);
+            alert('Failed to export data.');
+        } finally {
+            setIsExporting(false);
+        }
     };
 
     const formatCurrency = (val) => `₹${Number(val || 0).toLocaleString('en-IN')}`;
@@ -1195,14 +1266,21 @@ const Dashboard = ({ user, onLeadClick }) => {
                         {isFinExpanded && (
                             <div className="p-6 animate-in fade-in zoom-in-95 duration-300 bg-slate-50/50">
                                 {/* Summary Row */}
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
                                     {[
-                                        { label: 'Total Billed', value: totalBilled, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200' },
-                                        { label: 'Total Collected', value: totalCollected, color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200' },
-                                        { label: 'Pending Dues', value: totalPending, color: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200' },
-                                        { label: 'Enrolled Leads', value: activeFinancialStats.reduce((s, d) => s + Number(d.total_leads || 0), 0), color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-200', isCount: true },
-                                    ].map(({ label, value, color, bg, border, isCount }) => (
-                                        <div key={label} className={`${bg} border ${border} rounded-xl p-4 text-center shadow-sm hover:shadow-md transition-shadow`}>
+                                        { label: 'Total Billed', value: totalBilled, color: 'text-slate-700', bg: 'bg-white', border: 'border-slate-200', action: 'enrolled_leads' },
+                                        { label: 'Total Collected', value: totalCollected, color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200', action: 'collected' },
+                                        { label: 'Total Refunded', value: activeFinancialStats.reduce((s, d) => s + Number(d.total_refunded_amount || 0), 0), color: 'text-purple-700', bg: 'bg-purple-50', border: 'border-purple-200', action: 'refunded' },
+                                        { label: 'Net Revenue', value: activeFinancialStats.reduce((s, d) => s + Number(d.net_revenue || 0), 0), color: 'text-teal-700', bg: 'bg-teal-50', border: 'border-teal-200', action: 'collected' },
+                                        { label: 'Pending Dues', value: totalPending, color: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200', action: 'pending_dues' },
+                                        { label: 'Enrolled Leads', value: activeFinancialStats.reduce((s, d) => s + Number(d.total_leads || 0), 0), color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-200', isCount: true, action: 'enrolled_leads' },
+                                        { label: 'Dropped (Paid)', value: activeFinancialStats.reduce((s, d) => s + Number(d.dropped_count || 0), 0), color: 'text-rose-700', bg: 'bg-rose-50', border: 'border-rose-200', isCount: true, action: 'dropped_paid' },
+                                    ].map(({ label, value, color, bg, border, isCount, action }) => (
+                                        <div 
+                                            key={label} 
+                                            className={`${bg} border ${border} rounded-xl p-4 text-center shadow-sm hover:shadow-md transition-shadow ${action ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                                            onClick={() => action ? openFinLeadsModal('All', action) : null}
+                                        >
                                             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{label}</p>
                                             <p className={`text-xl font-black ${color}`}>{isCount ? value.toLocaleString('en-IN') : `₹${value.toLocaleString('en-IN')}`}</p>
                                         </div>
@@ -1222,6 +1300,8 @@ const Dashboard = ({ user, onLeadClick }) => {
                                                 const paidCount = Number(dom.paid_count || 0);
                                                 const partialCount = Number(dom.partial_count || 0);
                                                 const pendingCount = Number(dom.pending_count || 0);
+                                                const droppedCount = Number(dom.dropped_count || 0);
+                                                const totalRefunded = Number(dom.total_refunded_amount || 0);
 
                                                 const domainColors = {
                                                     'IAS Academy': 'from-blue-600 to-blue-400',
@@ -1271,6 +1351,8 @@ const Dashboard = ({ user, onLeadClick }) => {
                                                             <button onClick={() => openFinLeadsModal(dom.domain, 'Full payment')} className="text-[9px] font-black text-emerald-600 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full hover:bg-emerald-200 transition-colors">{paidCount} Full</button>
                                                             <button onClick={() => openFinLeadsModal(dom.domain, 'Partial Payment')} className="text-[9px] font-black text-amber-600 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full hover:bg-amber-200 transition-colors">{partialCount} Partial</button>
                                                             <button onClick={() => openFinLeadsModal(dom.domain, 'Pending payment')} className="text-[9px] font-black text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full hover:bg-slate-200 transition-colors">{pendingCount} Pending</button>
+                                                            {droppedCount > 0 && <button onClick={() => openFinLeadsModal(dom.domain, 'dropped_paid')} className="text-[9px] font-black text-rose-600 bg-rose-50 border border-rose-100 px-2 py-0.5 rounded-full hover:bg-rose-200 transition-colors">{droppedCount} Dropped</button>}
+                                                            {totalRefunded > 0 && <button onClick={() => openFinLeadsModal(dom.domain, 'refunded')} className="text-[9px] font-black text-purple-600 bg-purple-50 border border-purple-100 px-2 py-0.5 rounded-full hover:bg-purple-200 transition-colors">₹{totalRefunded.toLocaleString('en-IN')} Refunded</button>}
                                                             {pendingAmount > 0 && (
                                                                 <span className="ml-auto text-[9px] font-black text-red-500">₹{pendingAmount.toLocaleString('en-IN')} outstanding</span>
                                                             )}
@@ -1651,13 +1733,24 @@ const Dashboard = ({ user, onLeadClick }) => {
                                 className="text-xs font-bold border border-slate-200 rounded-lg px-3 py-1.5 outline-none bg-white"
                             >
                                 <option value="All">All Payment Status</option>
+                                <option value="enrolled_leads">All Enrolled</option>
                                 <option value="Full payment">Full Payment</option>
                                 <option value="Partial Payment">Partial Payment</option>
                                 <option value="Pending payment">Pending Payment</option>
                                 <option value="Advance payment">Advance Payment</option>
-                                <option value="Fully refund">Fully Refund</option>
+                                <option value="collected">Collected (Any)</option>
+                                <option value="pending_dues">Pending Dues (Balance)</option>
                                 <option value="No Fee">No Fee</option>
+                                <option value="refunded">Refunded / Processing</option>
+                                <option value="dropped_paid">Dropped (Paid)</option>
                             </select>
+                            <button
+                                onClick={exportFinLeadsToCSV}
+                                disabled={isExporting}
+                                className={`text-xs font-bold border border-slate-200 rounded-lg px-3 py-1.5 transition-all ${isExporting ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-700'}`}
+                            >
+                                {isExporting ? 'Exporting...' : 'Export CSV'}
+                            </button>
                             <button
                                 onClick={() => setFinLeadsModal(false)}
                                 className="w-8 h-8 flex items-center justify-center rounded-xl bg-white border border-slate-200 hover:bg-red-50 hover:border-red-200 hover:text-red-600 transition-all text-slate-400"
@@ -1693,13 +1786,19 @@ const Dashboard = ({ user, onLeadClick }) => {
                                         <th className="py-3 px-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Fees</th>
                                         <th className="py-3 px-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Paid</th>
                                         <th className="py-3 px-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Pending</th>
+                                        <th className="py-3 px-4 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">Refund Status</th>
+                                        <th className="py-3 px-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Refund Amt</th>
                                         <th className="py-3 px-4 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">Status</th>
                                         <th className="py-3 px-4 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">Assigned To</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-50">
                                     {finLeadsData.map((lead, idx) => (
-                                        <tr key={lead.id} className="hover:bg-slate-50 transition-colors group">
+                                        <tr 
+                                            key={lead.id} 
+                                            className="hover:bg-slate-50 transition-colors group cursor-pointer"
+                                            onClick={() => onLeadClick ? onLeadClick(lead) : handleLeadClick(lead)}
+                                        >
                                             <td className="py-3 px-4 text-slate-400 font-bold text-[10px]">
                                                 {(finLeadsPage - 1) * FIN_LEADS_LIMIT + idx + 1}
                                             </td>
@@ -1719,6 +1818,16 @@ const Dashboard = ({ user, onLeadClick }) => {
                                             <td className="py-3 px-4 text-right font-black text-slate-700 text-[11px]">{formatCurrency(lead.total_fees)}</td>
                                             <td className="py-3 px-4 text-right font-black text-emerald-600 text-[11px]">{formatCurrency(lead.paid_amount)}</td>
                                             <td className="py-3 px-4 text-right font-black text-red-500 text-[11px]">{formatCurrency(lead.pending_amount)}</td>
+                                            <td className="py-3 px-4 text-center">
+                                                {lead.refund_status && lead.refund_status !== 'Not Applicable' ? (
+                                                    <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">{lead.refund_status}</span>
+                                                ) : (
+                                                    <span className="text-[9px] font-bold text-slate-400">—</span>
+                                                )}
+                                            </td>
+                                            <td className="py-3 px-4 text-right font-black text-purple-600 text-[11px]">
+                                                {Number(lead.refund_amount) > 0 ? formatCurrency(lead.refund_amount) : '—'}
+                                            </td>
                                             <td className="py-3 px-4 text-center">
                                                 <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{lead.status}</span>
                                             </td>

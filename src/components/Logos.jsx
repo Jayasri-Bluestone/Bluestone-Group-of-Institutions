@@ -8,10 +8,10 @@ export function Logos() {
 
   // Mock partner/client logos with placeholder designs
   const partners = [
-    { name: 'A Client 1', color: 'from-blue-500 to-blue-600' },
-    { name: 'B Client 2', color: 'from-green-500 to-green-600' },
-    { name: 'C Client 3', color: 'from-red-500 to-red-600' },
-    { name: 'D Client 4', color: 'from-orange-500 to-orange-600' },
+    { name: 'Best Future', color: 'from-blue-500 to-blue-600' },
+    { name: 'Yali', color: 'from-green-500 to-green-600' },
+    { name: 'School Franchise', color: 'from-red-500 to-red-600' },
+    { name: 'Overseas Franchise', color: 'from-orange-500 to-orange-600' },
     { name: 'E Client 5', color: 'from-yellow-500 to-yellow-600' },
     { name: 'F Client 6', color: 'from-purple-500 to-purple-600' },
     { name: 'G Client 7', color: 'from-indigo-500 to-indigo-600' },

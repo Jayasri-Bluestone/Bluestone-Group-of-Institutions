@@ -187,52 +187,7 @@ export function AboutPage() {
               </p>                       </div>
           </div>
 
-          {/* GM */}
-          <div className="grid md:grid-cols-2 gap-14 items-center">
-            <div className="md:order-1 order-2">
-              <h2 className="text-3xl font-black mb-4">Mr. Sadanandan</h2>
- <p className="text-white/70 leading-relaxed mb-4">
-
-                With an illustrious career spanning over four decades in the
-
-                Central Government, he brings a wealth of administrative,
-
-                leadership, and strategic experience. His professional journey
-
-                includes 20 years of distinguished service in the Indian Air
-
-                Force, where he developed strong competencies in discipline,
-
-                operations management, and organizational leadership. This was
-
-                followed by another 20 years with the Ministry of Statistics,
-
-                Government of India, where he played a key role in data-driven
-
-                governance, policy support, and institutional management.{" "}
-
-              </p>
-
-              <p className="text-white/70 leading-relaxed">
-
-                His extensive experience in government service, combined with
-
-                his ability to manage complex organizations, has significantly
-
-                contributed to strengthening systems, improving efficiency, and
-
-                fostering a culture of professionalism and accountability within
-
-                the institution.{" "}
-
-              </p>                 </div>
-            <div className="flex justify-center md:order-2 order-1">
-              <div className="relative">
-                <img src={getImg("sadha.jpeg")} className="w-80 h-96 object-cover rounded-3xl border-4 border-white shadow-2xl" alt="GM" />
-                <span className="absolute -bottom-4 left-1/2 -translate-x-1/2 bg-red-600 text-nowrap px-6 py-2 rounded-full text-sm font-bold shadow-xl">General Manager</span>
-              </div>
-            </div>
-          </div>
+        
         </div>
       </section>
 
