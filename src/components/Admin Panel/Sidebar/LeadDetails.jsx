@@ -154,6 +154,14 @@ const LeadDetails = ({ user }) => {
   const [attachUploadProgress, setAttachUploadProgress] = useState(null); // null = idle, 0-100 = loading
   const [sendUploadProgress, setSendUploadProgress] = useState(null); // Upload progress during send
   const [showSubjectDropdown, setShowSubjectDropdown] = useState(false);
+  const [activeSubjectIndex, setActiveSubjectIndex] = useState(-1);
+  const subjectRefs = useRef([]);
+
+  useEffect(() => {
+    if (showSubjectDropdown && activeSubjectIndex >= 0 && subjectRefs.current[activeSubjectIndex]) {
+      subjectRefs.current[activeSubjectIndex].scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeSubjectIndex, showSubjectDropdown]);
   const [isCustomSubject, setIsCustomSubject] = useState(false);
   const [messageDraft, setMessageDraft] = useState({
     ref_id: "",
@@ -262,7 +270,7 @@ const LeadDetails = ({ user }) => {
       if (json.college_contacts) {
         try {
           parsedContacts = typeof json.college_contacts === 'string' ? JSON.parse(json.college_contacts) : json.college_contacts;
-        } catch(e) {}
+        } catch (e) { }
       }
       setCollegeContactsDraft(Array.isArray(parsedContacts) ? parsedContacts : []);
 
@@ -1033,10 +1041,10 @@ const LeadDetails = ({ user }) => {
                     </div>
                   )}
 
-                                   {showAddMessage && createPortal(
+                  {showAddMessage && createPortal(
                     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]">
                       <div className="bg-white rounded-lg shadow-2xl overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200 flex flex-col w-[800px] max-w-full max-h-[95vh] relative">
-                        
+
                         {/* Header (Orange style from image) */}
                         <div className="bg-[#ffedd5] p-3.5 border-b border-orange-200 flex justify-between items-center shrink-0">
                           <h4 className="font-bold text-slate-800 text-lg">
@@ -1055,7 +1063,7 @@ const LeadDetails = ({ user }) => {
                           {/* Domain ID Row */}
                           <div className="flex items-center gap-4 bg-white p-2 rounded-lg border border-slate-200 shadow-sm">
                             <div className="bg-[#eef2ff] text-blue-600 font-bold px-4 py-1.5 rounded-md text-sm min-w-[120px] text-center border border-blue-100">{getDomainIdLabel(slug)}</div>
-                            <div className="text-sm font-bold text-slate-700">{messageDraft.ref_id || `${getDomainIdLabel(slug).replace(' ID','')}-${String(lead?.id || '').padStart(4,'0')}`}</div>
+                            <div className="text-sm font-bold text-slate-700">{messageDraft.ref_id || `${getDomainIdLabel(slug).replace(' ID', '')}-${String(lead?.id || '').padStart(4, '0')}`} {lead?.student_name ? `(${lead.student_name})` : ''}</div>
                           </div>
 
                           {/* To Row */}
@@ -1091,12 +1099,17 @@ const LeadDetails = ({ user }) => {
                               />
                             </div>
                           </div>
-                            
+
                           {/* CC / BCC Row */}
                           {!isAgent && (
                             <div className="flex items-center gap-2 bg-white px-2.5 py-2 rounded-lg border border-slate-200 shadow-sm mt-2 min-h-[42px]">
                               <div className="bg-[#f8fafc] text-slate-500 font-bold px-3 py-1 rounded text-xs border border-slate-200 min-w-[50px] text-center shrink-0">CC</div>
                               <div className="flex flex-wrap gap-1.5 items-center flex-1">
+                                {lead?.assigned_to && domainStaff.find(s => String(s.id) === String(lead.assigned_to))?.email && (
+                                  <span className="bg-slate-100 text-slate-600 text-[10px] font-bold px-2 py-1 rounded border border-slate-200 shrink-0" title="Assigned Staff">
+                                    {domainStaff.find(s => String(s.id) === String(lead.assigned_to))?.email}
+                                  </span>
+                                )}
                                 {(messageDraft.customCcEmails || []).map((email, idx) => (
                                   <span key={idx} className="bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-1 rounded border border-slate-200 flex items-center gap-1 shrink-0">
                                     {email}
@@ -1121,11 +1134,11 @@ const LeadDetails = ({ user }) => {
                                 />
                               </div>
                               <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-slate-500 cursor-pointer bg-slate-50 px-2 py-1.5 rounded border border-slate-200 hover:bg-slate-100 transition-colors shrink-0">
-                                <input 
-                                  type="checkbox" 
-                                  checked={messageDraft.includeCandidateBCC} 
-                                  onChange={e => setMessageDraft(prev => ({ ...prev, includeCandidateBCC: e.target.checked }))} 
-                                  className="accent-blue-600 w-3 h-3 cursor-pointer" 
+                                <input
+                                  type="checkbox"
+                                  checked={messageDraft.includeCandidateBCC}
+                                  onChange={e => setMessageDraft(prev => ({ ...prev, includeCandidateBCC: e.target.checked }))}
+                                  className="accent-blue-600 w-3 h-3 cursor-pointer"
                                 />
                                 BCC Candidate
                               </label>
@@ -1138,34 +1151,65 @@ const LeadDetails = ({ user }) => {
                             <div className="relative">
                               <input
                                 value={isCustomSubject ? 'Others' : messageDraft.subject}
-                                onChange={(e) => { if (!isCustomSubject) { setMessageDraft((prev) => ({ ...prev, subject: e.target.value })); setShowSubjectDropdown(true); } }}
-                                onFocus={() => setShowSubjectDropdown(true)}
-                                onClick={() => setShowSubjectDropdown(true)}
+                                onChange={(e) => { if (!isCustomSubject) { setMessageDraft((prev) => ({ ...prev, subject: e.target.value })); setShowSubjectDropdown(true); setActiveSubjectIndex(-1); } }}
+                                onFocus={() => { setShowSubjectDropdown(true); setActiveSubjectIndex(-1); }}
+                                onClick={() => { setShowSubjectDropdown(true); setActiveSubjectIndex(-1); }}
+                                onKeyDown={(e) => {
+                                  if (!showSubjectDropdown) {
+                                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') setShowSubjectDropdown(true);
+                                    return;
+                                  }
+                                  const filteredSubjects = COMMENT_SUBJECTS.includes(isCustomSubject ? '' : messageDraft.subject || '')
+                                    ? COMMENT_SUBJECTS
+                                    : COMMENT_SUBJECTS.filter(s => s.toLowerCase().includes((isCustomSubject ? '' : messageDraft.subject || '').toLowerCase()));
+                                    
+                                  if (e.key === 'ArrowDown') {
+                                    e.preventDefault();
+                                    setActiveSubjectIndex(prev => prev < filteredSubjects.length - 1 ? prev + 1 : prev);
+                                  } else if (e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    setActiveSubjectIndex(prev => prev > 0 ? prev - 1 : prev);
+                                  } else if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    if (activeSubjectIndex >= 0 && activeSubjectIndex < filteredSubjects.length) {
+                                      const subject = filteredSubjects[activeSubjectIndex];
+                                      if (subject === 'Others') {
+                                        setIsCustomSubject(true);
+                                        setMessageDraft((prev) => ({ ...prev, subject: '' }));
+                                      } else {
+                                        setIsCustomSubject(false);
+                                        setMessageDraft((prev) => ({ ...prev, subject }));
+                                      }
+                                      setShowSubjectDropdown(false);
+                                    }
+                                  }
+                                }}
                                 onBlur={() => setTimeout(() => setShowSubjectDropdown(false), 150)}
                                 readOnly={isCustomSubject}
                                 className={`w-full border border-slate-300 rounded-lg text-sm p-3 pr-10 outline-none focus:border-blue-500 transition-colors bg-transparent ${isCustomSubject ? 'text-slate-400 cursor-pointer' : ''}`}
                                 placeholder="Find name..."
                               />
-                              <button 
+                              <button
                                 type="button"
-                                onMouseDown={(e) => { 
-                                  e.preventDefault(); 
-                                  setShowSubjectDropdown(!showSubjectDropdown); 
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  setShowSubjectDropdown(!showSubjectDropdown);
                                 }}
                                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors"
                               >
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
                               </button>
                             </div>
                             {showSubjectDropdown && (
                               <div className="absolute z-[9999] top-full left-0 w-full mt-0.5 bg-white border border-slate-200 rounded-lg shadow-xl max-h-44 overflow-y-auto">
-                                {(COMMENT_SUBJECTS.includes(isCustomSubject ? '' : messageDraft.subject || '') 
-                                  ? COMMENT_SUBJECTS 
+                                {(COMMENT_SUBJECTS.includes(isCustomSubject ? '' : messageDraft.subject || '')
+                                  ? COMMENT_SUBJECTS
                                   : COMMENT_SUBJECTS.filter(s => s.toLowerCase().includes((isCustomSubject ? '' : messageDraft.subject || '').toLowerCase()))
                                 ).map((subject, idx) => (
                                   <div
                                     key={idx}
-                                    className="px-3 py-3 hover:bg-blue-50 cursor-pointer text-sm text-slate-700 border-b last:border-b-0 border-slate-100 transition-colors"
+                                    ref={(el) => (subjectRefs.current[idx] = el)}
+                                    className={`px-3 py-3 cursor-pointer text-sm border-b last:border-b-0 border-slate-100 transition-colors ${activeSubjectIndex === idx ? 'bg-blue-50 text-blue-700 font-bold' : 'hover:bg-blue-50 text-slate-700'}`}
                                     onMouseDown={(e) => {
                                       e.preventDefault();
                                       if (subject === 'Others') {
@@ -1198,7 +1242,7 @@ const LeadDetails = ({ user }) => {
                                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
                                   title="Clear custom subject"
                                 >
-                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
                                 </button>
                               </div>
                             )}
@@ -1206,8 +1250,8 @@ const LeadDetails = ({ user }) => {
 
                           {/* WYSIWYG Editor */}
                           <div className="border border-slate-300 bg-white rounded-lg overflow-hidden flex flex-col mt-2 min-h-[300px] shadow-sm">
-                            <Editor 
-                              value={messageDraft.description} 
+                            <Editor
+                              value={messageDraft.description}
                               onChange={(e) => setMessageDraft((prev) => ({ ...prev, description: e.target.value }))}
                               containerProps={{ style: { resize: 'vertical', height: '100%', minHeight: '300px' } }}
                             />
@@ -1250,7 +1294,7 @@ const LeadDetails = ({ user }) => {
                                 reader.readAsDataURL(file);
                               }}
                             />
-                            <label 
+                            <label
                               htmlFor="mail-attachment-detail"
                               className="flex items-center gap-2 px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold rounded-md cursor-pointer transition-colors whitespace-nowrap"
                             >
@@ -1281,7 +1325,7 @@ const LeadDetails = ({ user }) => {
                               <div className="absolute -top-6 right-0 flex items-center gap-2">
                                 <span className="text-[10px] font-bold text-blue-600">Uploading {sendUploadProgress}%</span>
                                 <div className="w-24 h-1.5 bg-blue-100 rounded-full overflow-hidden">
-                                  <div 
+                                  <div
                                     className="h-full bg-blue-600 rounded-full transition-all duration-200"
                                     style={{ width: `${sendUploadProgress}%` }}
                                   />
@@ -1335,7 +1379,7 @@ const LeadDetails = ({ user }) => {
                   <InfoRow label="Domain" value={lead.domain || "N/A"} />
                   <InfoRow label={lead.domain?.toLowerCase() === 'college contacts' ? "Purpose of visit" : "Category"} value={lead.category || "N/A"} />
                   {lead.domain?.toLowerCase() !== 'college contacts' && (
-                      <InfoRow label="Interest" value={lead.interested_in || "General Enquiry"} />
+                    <InfoRow label="Interest" value={lead.interested_in || "General Enquiry"} />
                   )}
                   <InfoRow label="Source" value={lead.source || "N/A"} />
                   <InfoRow label="Source Type" value={(() => {
@@ -1536,7 +1580,7 @@ const LeadDetails = ({ user }) => {
                   </div>
 
                   {/* If lead is in the Overseas domain, show the premium milestone and university tables */}
-                  {lead?.domain?.toLowerCase() === "overseas" && (
+                  {lead?.domain?.toLowerCase().includes("overseas") && (
                     <div className="space-y-6 pt-2">
                       {/* Section 1: Milestone Details */}
                       <div className="border border-slate-200 rounded-2xl bg-slate-50/50 p-6 space-y-4 shadow-sm">
@@ -1859,7 +1903,7 @@ const LeadDetails = ({ user }) => {
                   leadCode={lead?.lead_code || leadId}
                   isAdminTier={isAdminTier}
                   onStatsUpdate={setDocStats}
-                  isOverseas={lead?.domain?.toLowerCase() === 'overseas'}
+                  isOverseas={lead?.domain?.toLowerCase().includes('overseas')}
                 />
               </motion.div>
             )}
@@ -2150,9 +2194,8 @@ const DocRow = ({ req, upload, onUpload, onDelete, onCheck, uploading, isAdminTi
           <FileText size={16} />
         </div>
         <p
-          className={`text-[12px] font-semibold truncate cursor-pointer transition-colors ${
-            upload ? 'text-slate-700 hover:text-emerald-600' : 'text-slate-500'
-          }`}
+          className={`text-[12px] font-semibold truncate cursor-pointer transition-colors ${upload ? 'text-slate-700 hover:text-emerald-600' : 'text-slate-500'
+            }`}
           title={displayName}
           onClick={() => upload && onPreview({ url: `${API_BASE_URL_PORTAL}/${upload.file_path}`, name: displayName, type: upload.file_path.split('.').pop() })}
         >
@@ -2201,9 +2244,8 @@ const DocRow = ({ req, upload, onUpload, onDelete, onCheck, uploading, isAdminTi
             )}
           </>
         ) : (
-          <label className={`flex items-center gap-1.5 py-1 px-2.5 rounded-lg text-[9px] font-black uppercase tracking-widest cursor-pointer transition-all ${
-            uploading ? 'bg-slate-100 text-slate-400' : 'bg-orange-500 text-white hover:bg-orange-600 shadow-sm'
-          }`}>
+          <label className={`flex items-center gap-1.5 py-1 px-2.5 rounded-lg text-[9px] font-black uppercase tracking-widest cursor-pointer transition-all ${uploading ? 'bg-slate-100 text-slate-400' : 'bg-orange-500 text-white hover:bg-orange-600 shadow-sm'
+            }`}>
             {uploading ? (
               <span className="animate-pulse">Uploading...</span>
             ) : (
@@ -2383,9 +2425,9 @@ const AddDocumentsModal = ({ category, leadId, leadName, leadEmail, leadCode, on
           <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-4 py-2.5 border border-slate-100 flex-wrap">
             <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider shrink-0 bg-white border border-slate-200 px-2 py-1 rounded-lg">To</span>
             <span className="text-xs font-bold text-slate-700 whitespace-nowrap">bluestoneocs@gmail.com, info@bluestoneocs.com, bluestonesoftwaredeveloper@gmail.com</span>
-            
+
             <div className="w-px h-5 bg-slate-200 mx-1 hidden sm:block" />
-            
+
             {/* Candidate BCC Toggle */}
             <div className="flex items-center gap-2 bg-white px-2 py-1 rounded-lg border border-slate-200">
               <span className="text-[9px] font-black text-slate-500 uppercase tracking-wider">Candidate (BCC)</span>
@@ -2436,9 +2478,8 @@ const AddDocumentsModal = ({ category, leadId, leadName, leadEmail, leadCode, on
           </div>
 
           {/* Attach File */}
-          <label className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 border-dashed cursor-pointer transition-all ${
-            file ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-slate-50 hover:border-orange-300 hover:bg-orange-50/30'
-          }`}>
+          <label className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 border-dashed cursor-pointer transition-all ${file ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-slate-50 hover:border-orange-300 hover:bg-orange-50/30'
+            }`}>
             <Paperclip size={16} className={file ? 'text-emerald-600' : 'text-slate-400'} />
             <span className={`text-xs font-bold flex-1 truncate ${file ? 'text-emerald-700' : 'text-slate-400'}`}>
               {file ? file.name : "Attach Files — PDF, JPG, PNG (Max 5MB)"}
@@ -2515,7 +2556,7 @@ const CandidatePhotoUploader = ({ leadId }) => {
     })
       .then(r => r.json())
       .then(d => setPhotoUrl(d.photo_url ? `${API_BASE_URL_PORTAL}/${d.photo_url}` : null))
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoadingPhoto(false));
   }, [leadId]);
 

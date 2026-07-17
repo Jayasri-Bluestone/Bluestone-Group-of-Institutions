@@ -12,7 +12,7 @@ export function Navbar() {
   const [mobileBusinessOpen, setMobileBusinessOpen] = useState(false);
   const [isAboutDropdownOpen, setIsAboutDropdownOpen] = useState(false);
   const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
-  
+
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -46,17 +46,16 @@ export function Navbar() {
     <motion.nav
       initial={{ y: -100 }}
       animate={{ y: 0 }}
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        scrolled ? 'bg-white shadow-md py-1' : 'bg-white/95 backdrop-blur-md py-3 border-b border-gray-100'
-      }`}
+      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${scrolled ? 'bg-white shadow-md py-1' : 'bg-white/95 backdrop-blur-md py-3 border-b border-gray-100'
+        }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16">
-          
+
           {/* Logo Section - Responsive widths */}
           <Link to="/" className="flex items-center group shrink-0">
             <img src={Logo} alt="Logo" className="h-12 md:h-16 w-auto object-contain transition-transform group-hover:scale-105" />
-            
+
           </Link>
 
           {/* Navigation - Tablet logic: use smaller gaps and hide button if needed */}
@@ -65,9 +64,8 @@ export function Navbar() {
               {/* Home */}
               <Link
                 to="/"
-                className={`text-[13px] lg:text-sm font-semibold transition-colors ${
-                  location.pathname === '/' ? 'text-red-600' : 'text-gray-600 hover:text-red-600'
-                }`}
+                className={`text-[13px] lg:text-sm font-semibold transition-colors ${location.pathname === '/' ? 'text-red-600' : 'text-gray-600 hover:text-red-600'
+                  }`}
               >
                 Home
               </Link>
@@ -77,9 +75,8 @@ export function Navbar() {
                 <Link
                   key={item.label}
                   to={item.path}
-                  className={`text-[13px] lg:text-sm font-semibold transition-colors ${
-                    location.pathname === item.path ? 'text-red-600' : 'text-gray-600 hover:text-red-600'
-                  }`}
+                  className={`text-[13px] lg:text-sm font-semibold transition-colors ${location.pathname === item.path ? 'text-red-600' : 'text-gray-600 hover:text-red-600'
+                    }`}
                 >
                   {item.label}
                 </Link>
@@ -87,13 +84,13 @@ export function Navbar() {
             </div>
 
             {/* Business Focus - Refined for tablet */}
-            <div 
+            <div
               className="relative"
               onMouseEnter={() => setIsBusinessDropdownOpen(true)}
               onMouseLeave={() => setIsBusinessDropdownOpen(false)}
             >
               <button className="flex items-center gap-1 text-[13px] lg:text-sm font-semibold text-gray-600 hover:text-red-600 py-2">
-               Business Focus <ChevronDown className="w-3 h-3" />
+                Business Focus <ChevronDown className="w-3 h-3" />
               </button>
 
               <AnimatePresence>
@@ -124,7 +121,7 @@ export function Navbar() {
             </div>
 
             {/* Compact button for tablets */}
-            <Button 
+            <Button
               onClick={() => navigate('/contact')}
               className="hidden lg:flex text-white bg-red-600 hover:bg-red-700 h-9 px-4 text-xs font-bold uppercase tracking-wider"
             >
@@ -134,7 +131,7 @@ export function Navbar() {
 
           {/* Mobile/Tablet Burger Button */}
           <div className="md:hidden flex items-center gap-2">
-             <Button 
+            <Button
               onClick={() => navigate('/contact')}
               className="flex md:hidden bg-red-600 text-[10px] h-8 px-3"
             >
@@ -161,10 +158,10 @@ export function Navbar() {
               <span className="font-bold text-red-600">MENU</span>
               <button onClick={() => setIsMenuOpen(false)}><X size={24} /></button>
             </div>
-            
+
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
               <Link to="/" onClick={() => setIsMenuOpen(false)} className="block p-3 text-sm font-bold text-gray-700 hover:bg-red-50 rounded-lg">HOME</Link>
-              
+
 
               {navItems.filter(i => i.label !== 'Home').map((item) => (
                 <Link
@@ -176,9 +173,9 @@ export function Navbar() {
                   {item.label.toUpperCase()}
                 </Link>
               ))}
-              
+
               <div className="pt-2">
-                <button 
+                <button
                   onClick={() => setMobileBusinessOpen(!mobileBusinessOpen)}
                   className="w-full flex justify-between items-center p-3 text-sm font-bold text-gray-700"
                 >
@@ -186,16 +183,16 @@ export function Navbar() {
                 </button>
                 <AnimatePresence>
                   {mobileBusinessOpen && (
-                    <motion.div 
+                    <motion.div
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
                       className="ml-4 space-y-1 overflow-hidden"
                     >
                       {businessItems.map(item => (
-                        <Link 
-                          key={item.path} 
-                          to={item.path} 
+                        <Link
+                          key={item.path}
+                          to={item.path}
                           onClick={() => setIsMenuOpen(false)}
                           className="flex items-center gap-3 p-2 text-xs font-bold text-gray-600"
                         >
@@ -207,7 +204,7 @@ export function Navbar() {
                 </AnimatePresence>
               </div>
             </div>
-            
+
             <div className="p-4 border-t">
               <Button onClick={() => navigate('/contact')} className="w-full bg-red-600 text-white">
                 ENQUIRY NOW
