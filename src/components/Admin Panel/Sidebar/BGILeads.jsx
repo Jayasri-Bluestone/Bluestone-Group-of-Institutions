@@ -13,6 +13,8 @@ import { RiDeleteBin4Fill } from "react-icons/ri";
 import { FaFileExcel } from "react-icons/fa6";
 import { BiExport } from "react-icons/bi";
 import { motion, AnimatePresence } from "framer-motion";
+import SourceSelect from "../../common/SourceSelect";
+import { STATIC_SOURCES } from "../../../utils/sourceConstants";
 
 const viewConfig = {
   "all-enquiry": { apiView: "all", title: "All Enquiries", forcedStatus: "New" },
@@ -21,7 +23,7 @@ const viewConfig = {
   pendings: { apiView: "all", title: "Waiting for Confirmation", forcedStatus: "Waiting for Confirmation" },
   "payment-status": { apiView: "payment", title: "All Enrolled Status" },
   "dropped-leads": { apiView: "all", title: "All Dropped Leads", forcedStatus: "Dropped" },
-  "invalid-enquiries": { apiView: "invalid", title: "All Invalid Enquiries", forcedStatus: "Invalid" },
+  "invalid-enquiries": { apiView: "invalid", title: "All Not Interested Enquiries", forcedStatus: "Not Interested,Invalid" },
 };
 
 const BGILeads = ({ user }) => {
@@ -327,18 +329,19 @@ const BGILeads = ({ user }) => {
   const invalidReason = "All";
   const [sortBy, setSortBy] = useState("created_at");
   const [sortOrder, setSortOrder] = useState("desc");
-  const [pageSize, setPageSize] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem(`bgi_leads_pageSize_${view}`);
-      return saved ? Number(saved) : 10;
-    } catch (e) {
-      return 10;
-    }
-  });
+  const [pageSize, setPageSize] = useState(10);
   const [companyFilter, setCompanyFilter] = useState('All');
   const [sourceType, setSourceType] = useState('All');
   const [sourceFilter, setSourceFilter] = useState('All');
   const [availableSources, setAvailableSources] = useState([]);
+  const [isCustomFilter, setIsCustomFilter] = useState(false);
+
+  const otherSources = useMemo(() => {
+    const staticLower = new Set(STATIC_SOURCES.map(s => s.toLowerCase()));
+    return (availableSources || [])
+      .map(s => String(s).trim())
+      .filter(s => s && !staticLower.has(s.toLowerCase()));
+  }, [availableSources]);
   const [agentCompanies, setAgentCompanies] = useState([]);
   const AUTO_REFRESH_MS = 300000; // Updated from 30s to 5m to prevent DB exhaust
 
@@ -390,16 +393,7 @@ const BGILeads = ({ user }) => {
   }, [location.search, resolvedView.apiView]);
 
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(`bgi_leads_pageSize_${view}`);
-      if (saved) {
-        setPageSize(Number(saved));
-      } else {
-        setPageSize(resolvedView.apiView === "pending" ? 20 : 10);
-      }
-    } catch (e) {
-      setPageSize(10);
-    }
+    setPageSize(10);
   }, [view, resolvedView.apiView]);
 
   useEffect(() => {
@@ -572,10 +566,9 @@ const BGILeads = ({ user }) => {
       const savedLimitKey = `bgi_leads_pageSize_${view}`;
 
       const savedPage = Number(sessionStorage.getItem(savedPageKey)) || 1;
-      const savedLimit = Number(sessionStorage.getItem(savedLimitKey)) || Number(pageSize) || 10;
-
+      
       let page = pageParam !== null ? pageParam : savedPage;
-      let limit = limitParam !== null ? limitParam : savedLimit;
+      let limit = limitParam !== null ? limitParam : Number(pageSize) || 10;
 
       if (filterChanged && pageParam === null) {
         page = 1;
@@ -621,7 +614,7 @@ const BGILeads = ({ user }) => {
         // Filtering for Waiting Status is done on the client as it's a derived state
         rows = rows.filter((lead) => {
           const st = String(lead.status || "").trim().toLowerCase();
-          const knownNonWaiting = ["new", "follow up", "enrolled", "invalid", "dropped"];
+          const knownNonWaiting = ["new", "follow up", "enrolled", "not interested", "invalid", "dropped"];
           return st.includes("waiting") || !knownNonWaiting.includes(st);
         });
 
@@ -711,7 +704,7 @@ const BGILeads = ({ user }) => {
         // Pending = all enquiries except Follow Up, Enrolled, and Closed.
         let rows = allRows.filter((lead) => {
           const st = String(lead.status || "").trim().toLowerCase();
-          return st !== "follow up" && st !== "enrolled" && st !== "invalid" && st !== "dropped";
+          return st !== "follow up" && st !== "enrolled" && st !== "not interested" && st !== "invalid" && st !== "dropped";
         });
         const q = String(search || "").trim().toLowerCase();
         if (q) {
@@ -1168,6 +1161,7 @@ const BGILeads = ({ user }) => {
       { header: "Category", accessor: (l) => l.category || "" },
       { header: "Interest", accessor: (l) => l.interested_in || "" },
       { header: "Assigned To", accessor: (l) => l.assigned_to_name || l.assigned_to || "" },
+      { header: "Remarks", accessor: (l) => l.latest_remark_subject || l.remarks || "" },
       { header: "Date", accessor: (l) => (l.created_at ? new Date(l.created_at).toLocaleDateString("en-GB") : "") },
       { header: "Status", accessor: (l) => l.status || "" },
     ];
@@ -1283,18 +1277,61 @@ const BGILeads = ({ user }) => {
           <option value="Pending payment">Pending payment</option>
         </select>
 
-        <input
-          list="bgi-source-options"
-          value={sourceFilter === 'All' ? '' : sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value || 'All')}
-          placeholder="Search Sources..."
-          className="border border-slate-200 rounded-lg text-sm px-3 py-2 bg-white"
-        />
-        <datalist id="bgi-source-options">
-          {availableSources.map(s => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
+        <div className="flex flex-col gap-1">
+          <select
+            value={
+              sourceFilter === 'All'
+                ? 'All'
+                : STATIC_SOURCES.includes(sourceFilter)
+                ? sourceFilter
+                : isCustomFilter || (sourceFilter && sourceFilter !== 'All')
+                ? '__CUSTOM__'
+                : 'All'
+            }
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === '__CUSTOM__') {
+                setIsCustomFilter(true);
+                if (sourceFilter === 'All' || STATIC_SOURCES.includes(sourceFilter)) {
+                  setSourceFilter('');
+                }
+              } else {
+                setIsCustomFilter(false);
+                setSourceFilter(val);
+              }
+            }}
+            className="border border-slate-200 rounded-lg text-sm px-3 py-2 bg-white cursor-pointer"
+          >
+            <option value="All">All Sources</option>
+            {STATIC_SOURCES.map(s => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+            <option value="__CUSTOM__">Custom Source</option>
+          </select>
+          {isCustomFilter && (
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                value={sourceFilter === 'All' ? '' : sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value || 'All')}
+                placeholder="Type custom source..."
+                className="w-full bg-white border border-blue-400 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-2 ring-blue-500/20"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCustomFilter(false);
+                  setSourceFilter('All');
+                }}
+                className="px-2 py-1 text-[10px] font-bold text-slate-500 hover:text-red-500 bg-slate-100 hover:bg-red-50 rounded-lg border border-slate-200"
+                title="Clear custom filter"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </div>
 
         <select
           value={assignedTo}
@@ -1307,6 +1344,23 @@ const BGILeads = ({ user }) => {
             <option key={s.id} value={s.id}>{s.name}</option>
           ))}
         </select>
+
+        <div className="flex gap-2 lg:col-span-1">
+          <input
+            type="date"
+            value={drillStartDate || ''}
+            onChange={(e) => setDrillStartDate(e.target.value || null)}
+            className="w-1/2 border border-slate-200 rounded-lg text-sm px-2 py-2 bg-white"
+            title="Start Date"
+          />
+          <input
+            type="date"
+            value={drillEndDate || ''}
+            onChange={(e) => setDrillEndDate(e.target.value || null)}
+            className="w-1/2 border border-slate-200 rounded-lg text-sm px-2 py-2 bg-white"
+            title="End Date"
+          />
+        </div>
 
         <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="border border-slate-200 rounded-lg text-sm px-3 py-2">
           <option value="created_at">Sort: Date</option>
@@ -1356,18 +1410,20 @@ const BGILeads = ({ user }) => {
             >
               <RefreshCcw size={14} className={loading ? "animate-spin" : ""} />
             </button>
-            <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total: {data.total}</div>
+            <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Showing {data.leads?.length || 0} of {data.total} Leads</div>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={bulkDeleteLeads}
-              disabled={selectedLeadIds.length === 0}
-              className="px-1.5 py-1.5 rounded-lg text-lg font-bold uppercase bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
-              title="Delete selected leads"
-            >
-              <RiDeleteBin4Fill />
-            </button>
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={bulkDeleteLeads}
+                disabled={selectedLeadIds.length === 0}
+                className="px-1.5 py-1.5 rounded-lg text-lg font-bold uppercase bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
+                title="Delete selected leads"
+              >
+                <RiDeleteBin4Fill />
+              </button>
+            )}
 
             {selectedLeadIds.length > 0 && !isStaffTier && (
               <div className="flex items-center gap-1 bg-blue-50 p-1 rounded-lg border border-blue-100 animate-in fade-in slide-in-from-left-2 duration-200">
@@ -1405,13 +1461,18 @@ const BGILeads = ({ user }) => {
               <span>Show</span>
               <select
                 value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
+                onChange={(e) => {
+                  const newSize = Number(e.target.value);
+                  setPageSize(newSize);
+                  sessionStorage.setItem(`bgi_leads_pageSize_${view}`, String(newSize));
+                }}
                 className="border border-slate-200 rounded px-2 py-1"
               >
                 <option value={10}>10</option>
                 <option value={20}>20</option>
                 <option value={50}>50</option>
                 <option value={100}>100</option>
+                <option value={5000}>Show All</option>
               </select>
             </div>
           </div>
@@ -1455,7 +1516,9 @@ const BGILeads = ({ user }) => {
                     />
                   </td>
                   <td className="p-2.5 border-r border-slate-50">
-                    <p className="font-bold text-slate-800 text-[12px] whitespace-normal break-words leading-tight">{lead.student_name}</p>
+                    <p className="font-bold text-slate-800 text-[12px] whitespace-normal break-words leading-tight">
+                      {lead.student_name} {lead.last_name || ''}
+                    </p>
                     <p className="text-[10px] text-slate-400 whitespace-normal break-words mt-0.5">{lead.lead_code || `#${lead.id}`} - {lead.domain}</p>
                     {lead.passport_number && (
                       <p className="text-[10px] text-blue-600 font-bold whitespace-normal break-words mt-0.5">Passport: {lead.passport_number}</p>
@@ -1518,7 +1581,7 @@ const BGILeads = ({ user }) => {
                         <option value="Waiting for Confirmation">Waiting for Confirmation</option>
                         <option value="Enrolled">Enrolled</option>
                         <option value="Dropped">Dropped</option>
-                        <option value="Invalid">Invalid</option>
+                        <option value="Not Interested">Not Interested</option>
                       </select>
                       <p className="text-[10px] text-slate-500 whitespace-normal break-all leading-tight">{lead.email || "-"}</p>
                     </div>
@@ -1539,20 +1602,24 @@ const BGILeads = ({ user }) => {
                       >
                         <History size={15} />
                       </button>
-                      <button
-                        onClick={() => handleEditLead(lead)}
-                        className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded transition-colors border border-emerald-100"
-                        title="Edit Lead"
-                      >
-                        <Edit size={15} />
-                      </button>
-                      <button
-                        onClick={() => deleteLead(lead.id, lead.student_name)}
-                        className="p-1.5 text-red-600 hover:bg-red-100 rounded transition-colors border border-red-100"
-                        title="Delete Lead"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      {isSuperAdmin && (
+                        <>
+                          <button
+                            onClick={() => handleEditLead(lead)}
+                            className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded transition-colors border border-emerald-100"
+                            title="Edit Lead"
+                          >
+                            <Edit size={15} />
+                          </button>
+                          <button
+                            onClick={() => deleteLead(lead.id, lead.student_name)}
+                            className="p-1.5 text-red-600 hover:bg-red-100 rounded transition-colors border border-red-100"
+                            title="Delete Lead"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -1568,8 +1635,13 @@ const BGILeads = ({ user }) => {
         <Pagination
           stats={{ currentPage: data.page, totalPages: data.totalPages }}
           onPageChange={(newPage) => fetchLeads(newPage, pageSize)}
-          pageSize={pageSize}
-          onPageSizeChange={(newSize) => setPageSize(Number(newSize))}
+          pageSize={pageSize === 5000 ? 'all' : pageSize}
+          pageSizeOptions={[10, 20, 50, 100, 'all']}
+          onPageSizeChange={(newSize) => {
+             const sizeVal = newSize === 'all' ? 5000 : Number(newSize);
+             setPageSize(sizeVal);
+             sessionStorage.setItem(`bgi_leads_pageSize_${view}`, String(sizeVal));
+          }}
         />
       </div>
 
@@ -1674,13 +1746,14 @@ const BGILeads = ({ user }) => {
                   </select>
                 </div>
               </div>
-              <div>
+              <div className="mb-3">
                 <label className="text-[10px] font-black text-slate-400 uppercase">Source</label>
-                <input
-                  className="w-full p-2 border rounded-lg text-sm mb-3"
+                <SourceSelect
                   value={selectedLead.source || ""}
-                  onChange={(e) => setSelectedLead({ ...selectedLead, source: e.target.value })}
-                  placeholder="e.g. Google, Walk-in"
+                  onChange={(src) => setSelectedLead({ ...selectedLead, source: src })}
+                  placeholder="Select Source (e.g. Meta, Google)"
+                  selectClassName="w-full p-2 border rounded-lg text-sm bg-white cursor-pointer"
+                  inputClassName="w-full p-2 border border-blue-300 rounded-lg text-sm bg-white mt-1.5 focus:ring-2 ring-blue-500/20 outline-none"
                 />
               </div>
               <div>
@@ -2223,8 +2296,9 @@ const getStatusStyle = (status) => {
       return "bg-green-100 text-green-700";
     case "Dropped":
       return "bg-slate-200 text-slate-700";
+    case "Not Interested":
     case "Invalid":
-      return "bg-red-100 text-red-700";
+      return "bg-red-100 text-red-700 border-red-200";
     default:
       return "bg-slate-100 text-slate-700";
   }

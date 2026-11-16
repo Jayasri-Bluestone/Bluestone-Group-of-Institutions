@@ -189,13 +189,30 @@ const Dashboard = ({ user, onLeadClick }) => {
             });
         } else {
             const slug = getSlug(leadDomain);
-            const status = String(lead.status || '').trim().toLowerCase();
+            const status = String(lead.status || '').trim();
+            const statusLower = status.toLowerCase();
+            
             let viewQuery = '?view=all';
-            if (status === 'follow up') viewQuery = '?view=lead-status';
-            else if (status.includes('waiting')) viewQuery = '?view=waiting';
-            else if (status === 'invalid') viewQuery = '?view=invalid';
-            else if (status === 'dropped') viewQuery = '?view=dropped';
-            else if (status === 'enrolled') viewQuery = `?view=lead-status&status=${encodeURIComponent('Enrolled')}`;
+            const overseasApplicationStatuses = [
+                'enrolled', 'visa approved', 'visa processing', 'offer received', 
+                'university applied', 'cas / i-20 processing', 'document collection'
+            ];
+
+            if (overseasApplicationStatuses.includes(statusLower)) {
+                viewQuery = `?view=payment&status=${encodeURIComponent(status)}`;
+            } else if (statusLower.includes('waiting')) {
+                viewQuery = '?view=waiting';
+            } else if (statusLower === 'dropped') {
+                viewQuery = '?view=dropped';
+            } else if (statusLower === 'invalid' || statusLower === 'not interested') {
+                viewQuery = '?view=invalid';
+            } else if (['follow up', 'contacted', 'confirmed', 'interested'].includes(statusLower)) {
+                viewQuery = `?view=lead-status&status=${encodeURIComponent(status)}`;
+            } else if (statusLower === 'new') {
+                viewQuery = '?view=all&status=New';
+            } else {
+                viewQuery = `?view=all&status=All`;
+            }
 
             navigate(`/portal/domain/${slug}${viewQuery}`, {
                 state: { 
@@ -464,7 +481,7 @@ const Dashboard = ({ user, onLeadClick }) => {
                 totalFollowup: statsData.totals.followup,
                 totalEnrolled: Math.max(0, tEnrolled - tProcessed),
                 totalPending: statsData.totals.pending,
-                totalInvalid: statsData.totals.invalid,
+                totalInvalid: (statsData.totals.invalid || 0) + (statsData.totals.not_interested || 0),
                 totalDropped: statsData.totals.dropped || 0,
                 totalProcessed: Math.max(0, tProcessed - tCasTeam),
                 withCasTeam: Math.max(0, tCasTeam - tCompleted),
@@ -473,7 +490,7 @@ const Dashboard = ({ user, onLeadClick }) => {
                 todayFollowup: statsData.periods.followup,
                 todayEnrolled: Math.max(0, pEnrolled - pProcessed),
                 todayPending: statsData.periods.pending,
-                todayInvalid: statsData.periods.invalid,
+                todayInvalid: (statsData.periods.invalid || 0) + (statsData.periods.not_interested || 0),
                 todayDropped: statsData.periods.dropped || 0,
                 todayProcessed: Math.max(0, pProcessed - pCasTeam),
                 todayCasTeam: Math.max(0, pCasTeam - pCompleted),
@@ -1072,7 +1089,7 @@ const Dashboard = ({ user, onLeadClick }) => {
                                     <StatCard title="Total Confirmed Leads" value={stats.totalFollowup} icon={<PhoneCall size={24} />} color="bg-gradient-to-br from-orange-600 to-amber-500" onClick={() => handleCardClick('totalFollowup')} />
                                     <StatCard title="Total Pendings" value={stats.totalPending} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-slate-800 to-slate-600" onClick={() => handleCardClick('totalPending')} />
                                     <StatCard title="Total Dropped" value={stats.totalDropped} icon={<UserX size={24} />} color="bg-gradient-to-br from-indigo-700 to-indigo-500" onClick={() => handleCardClick('totalDropped')} />
-                                    <StatCard title="Total Invalid" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
+                                    <StatCard title="Total Not Interested" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
                                 </div>
                             </>
                         ) : isFranchiseActive ? (
@@ -1092,7 +1109,7 @@ const Dashboard = ({ user, onLeadClick }) => {
                                 <StatCard title="Total Enrolled" value={stats.totalEnrolled} icon={<GraduationCap size={24} />} color="bg-gradient-to-br from-emerald-700 to-emerald-500" onClick={() => handleCardClick('totalEnrolled')} />
                                 <StatCard title="Total Pendings" value={stats.totalPending} icon={<AlertCircle size={24} />} color="bg-gradient-to-br from-slate-800 to-slate-600" onClick={() => handleCardClick('totalPending')} />
                                 <StatCard title="Total Dropped" value={stats.totalDropped} icon={<UserX size={24} />} color="bg-gradient-to-br from-indigo-700 to-indigo-500" onClick={() => handleCardClick('totalDropped')} />
-                                <StatCard title="Total Invalid" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
+                                <StatCard title="Total Not Interested" value={stats.totalInvalid} icon={<XCircle size={24} />} color="bg-gradient-to-br from-red-700 to-red-500" onClick={() => handleCardClick('totalInvalid')} />
                             </div>
                         )}
 
@@ -1114,7 +1131,7 @@ const Dashboard = ({ user, onLeadClick }) => {
                                     <MiniStatCard title="Confirmed Leads" value={stats.todayFollowup} color="text-orange-600" bgColor="bg-orange-100" onClick={() => handleCardClick('totalFollowup', true)} />
                                     <MiniStatCard title="Pendings" value={stats.todayPending} color="text-slate-700" bgColor="bg-slate-200" onClick={() => handleCardClick('totalPending', true)} />
                                     <MiniStatCard title="Dropped" value={stats.todayDropped} color="text-indigo-600" bgColor="bg-indigo-100" onClick={() => handleCardClick('totalDropped', true)} />
-                                    <MiniStatCard title="Invalid" value={stats.todayInvalid} color="text-rose-700" bgColor="bg-rose-100" onClick={() => handleCardClick('totalInvalid', true)} />
+                                    <MiniStatCard title="Not Interested" value={stats.todayInvalid} color="text-rose-700" bgColor="bg-rose-100" onClick={() => handleCardClick('totalInvalid', true)} />
                                 </div>
                             </>
                         ) : isFranchiseActive ? (
@@ -1165,7 +1182,7 @@ const Dashboard = ({ user, onLeadClick }) => {
                                     onClick={() => handleCardClick('totalDropped', true)}
                                 />
                                 <MiniStatCard
-                                    title="Invalid"
+                                    title="Not Interested"
                                     value={stats.todayInvalid}
                                     color="text-rose-700"
                                     bgColor="bg-rose-100"
@@ -2022,7 +2039,7 @@ const LeadList = ({ title, data, icon, color, badgeColor, currentPage, setCurren
                                 {/* Status Cell */}
                                 <td className="py-2 px-3 text-center">
                                     <span className="text-[10px] font-black px-2 py-1 rounded uppercase bg-slate-100 text-slate-600 group-hover:bg-white border border-transparent group-hover:border-slate-200 transition-all">
-                                        {lead.status}
+                                        {String(lead.status || lead.primary_status || '').trim() || '—'}
                                     </span>
                                 </td>
                                 {showRemarks && (

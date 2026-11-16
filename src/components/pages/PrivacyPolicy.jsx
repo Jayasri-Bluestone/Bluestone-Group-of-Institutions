@@ -29,7 +29,7 @@ const PrivacyPolicy = () => {
         {/* Header Section */}
         <header className="bg-slate-900 p-8 text-white text-center">
           <h1 className="text-3xl font-extrabold tracking-tight">Privacy Policy for Bluestone Hub</h1>
-          <p className="mt-2 text-slate-400">Last Updated: 23 June 2026</p>
+          <p className="mt-2 text-slate-400">Last Updated: 27 June 2026</p>
         </header>
 
         <div className="flex flex-col lg:flex-row">
@@ -59,7 +59,7 @@ const PrivacyPolicy = () => {
               <h2 className="text-2xl font-bold text-slate-900 mb-4">1. Application and Developer Information</h2>
               <ul className="space-y-2 text-sm text-slate-600">
                 <li><strong>App Name:</strong> Bluestone Hub</li>
-                <li><strong>Application ID (Package Name):</strong> com.bgoi.mobile</li>
+                <li><strong>Application ID (Package Name):</strong> com.bluestonegroupofinstitutions.mobile</li>
                 <li><strong>Google Play Developer Name:</strong> BGOI</li>
                 <li><strong>Operating Organization:</strong> Bluestone Group Of Institutions</li>
                 <li><strong>Website:</strong> <a href="https://bluestonegroupofinstitutions.com" className="text-blue-600 hover:underline">https://bluestonegroupofinstitutions.com</a></li>

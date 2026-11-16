@@ -14,7 +14,8 @@ const OverseasApplicationTable = ({
     selectedLeadSet = new Set(),
     onToggleSelectLead,
     allVisibleSelected = false,
-    onToggleSelectAllVisible
+    onToggleSelectAllVisible,
+    isSuperAdmin = false
 }) => {
     // Utility for status styling
     const getStatusStyle = (status) => {
@@ -77,7 +78,7 @@ const OverseasApplicationTable = ({
                             <td className="p-3 border-r border-slate-50 align-top">
                                 <div className="space-y-1.5">
                                     <p className="text-[11.5px] font-bold text-slate-800 uppercase leading-tight">
-                                        {lead.student_name || "-"}
+                                        {lead.student_name || "-"} {lead.last_name || ""}
                                     </p>
                                     <div className="space-y-0.5">
                                         <p className="text-[10px] font-semibold text-slate-400">Passport No:</p>
@@ -123,7 +124,7 @@ const OverseasApplicationTable = ({
                                     <div>
                                         <p className="text-[10px] font-semibold text-slate-400 mb-0.5">Primary Status:</p>
                                         <span className="inline-block px-2 py-1 bg-blue-50 text-blue-700 text-[10px] font-bold rounded border border-blue-100 leading-none whitespace-normal break-words">
-                                            {lead.primary_status || lead.status || "-"}
+                                            {lead.status || lead.primary_status || "-"}
                                         </span>
                                     </div>
                                     <div>
@@ -172,20 +173,24 @@ const OverseasApplicationTable = ({
                                     >
                                         <History size={16} />
                                     </button>
-                                    <button
-                                        onClick={() => onEdit(lead)}
-                                        className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded-full transition-colors"
-                                        title="Edit Application"
-                                    >
-                                        <Edit size={16} />
-                                    </button>
-                                    <button
-                                        onClick={() => onDelete(lead.id, lead.student_name)}
-                                        className="p-1.5 text-red-600 hover:bg-red-100 rounded-full transition-colors"
-                                        title="Delete Application"
-                                    >
-                                        <Trash2 size={16} />
-                                    </button>
+                                    {isSuperAdmin && (
+                                        <>
+                                            <button
+                                                onClick={() => onEdit(lead)}
+                                                className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded-full transition-colors"
+                                                title="Edit Application"
+                                            >
+                                                <Edit size={16} />
+                                            </button>
+                                            <button
+                                                onClick={() => onDelete(lead.id, lead.student_name)}
+                                                className="p-1.5 text-red-600 hover:bg-red-100 rounded-full transition-colors"
+                                                title="Delete Application"
+                                            >
+                                                <Trash2 size={16} />
+                                            </button>
+                                        </>
+                                    )}
                                 </div>
                             </td>
                         </tr>

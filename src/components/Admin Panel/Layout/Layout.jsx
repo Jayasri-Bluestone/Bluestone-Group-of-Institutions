@@ -55,6 +55,7 @@ import * as XLSX from "xlsx";
 import { API_BASE_URL_PORTAL } from "../../../apiConfig";
 import { parseAsIST } from "../../../utils/timeUtils";
 import ExcelImportModal from "../Sidebar/ExcelImportModal";
+import SourceSelect from "../../common/SourceSelect";
 
 const SETTINGS_PATHS = [
   "/portal/country-details",
@@ -344,7 +345,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
   const sessionExpiredRef = useRef(false);
   const lastInteractionRef = useRef(0);
   const idleLogoutTimerRef = useRef(null);
-  const idleTimeoutMs = 5 * 60 * 1000;
+  const idleTimeoutMs = 10 * 60 * 1000;
   const INTERACTION_THROTTLE_MS = 60000; // 1 minute (matching inactivity swiper)
   const SESSION_CHECK_MS = 60000;
   // Data States
@@ -1040,7 +1041,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
     { name: "Waiting for Confirmation", path: "/portal/bgi/waiting-confirmation" },
     { name: "Enrollment Status", path: "/portal/bgi/payment-status" },
     { name: "Dropped Leads", path: "/portal/bgi/dropped-leads" },
-    { name: "Invalid Enquiries", path: "/portal/bgi/invalid-enquiries" },
+    { name: "Not Interested", path: "/portal/bgi/invalid-enquiries" },
   ];
   const buildDomainSubMenu = (domainPath, domainName) => {
     const qp = new URLSearchParams(location.search);
@@ -1065,7 +1066,7 @@ const Layout = ({ user, onLogout, onUpdateUser }) => {
       { name: "Waiting for Confirmation", path: `${domainPath}?view=waiting${compParam}` },
       { name: "Enrollment Status", path: `${domainPath}?view=payment${compParam}` },
       { name: "Dropped Leads", path: `${domainPath}?view=dropped${compParam}` },
-      { name: "Invalid Enquiries", path: `${domainPath}?view=invalid${compParam}` },
+      { name: "Not Interested", path: `${domainPath}?view=invalid${compParam}` },
     ];
   };
 
@@ -2189,10 +2190,10 @@ ${isSelected
                 {/* Name and Phone Row */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex gap-2 w-full">
-                    <div className={`space-y-1 ${enquiryData.domain === 'College Contacts' ? 'w-full' : 'w-1/2'}`}>
+                    <div className="space-y-1 w-full">
                       <input
                         type="text"
-                        placeholder={enquiryData.domain === 'College Contacts' ? 'Name of the college' : 'First Name'}
+                        placeholder={enquiryData.domain === 'College Contacts' ? 'Name of the college' : 'Student Name'}
                         value={enquiryData.firstName}
                         onChange={(e) => {
                           setValidationErrors((prev) => ({
@@ -2212,31 +2213,6 @@ ${isSelected
                         </p>
                       )}
                     </div>
-                    {enquiryData.domain !== 'College Contacts' && (
-                    <div className="space-y-1 w-1/2">
-                      <input
-                        type="text"
-                        placeholder="Last Name"
-                        value={enquiryData.lastName}
-                        onChange={(e) => {
-                          setValidationErrors((prev) => ({
-                            ...prev,
-                            lastName: null,
-                          }));
-                          setEnquiryData({
-                            ...enquiryData,
-                            lastName: e.target.value,
-                          });
-                        }}
-                        className={`w-full p-2.5 border rounded-lg text-sm bg-gray-50 ${validationErrors.lastName ? "border-red-500" : ""}`}
-                      />
-                      {validationErrors.lastName && (
-                        <p className="text-[10px] text-red-500 font-bold">
-                          {validationErrors.lastName}
-                        </p>
-                      )}
-                    </div>
-                    )}
                   </div>
                   <div className="flex gap-2 w-full">
                     <div className="space-y-1 w-1/2">
@@ -2312,15 +2288,17 @@ ${isSelected
                       </p>
                     )}
                   </div>
-                  <input
-                    type="text"
-                    placeholder="Source (e.g. Instagram)"
-                    value={enquiryData.source}
-                    onChange={(e) =>
-                      setEnquiryData({ ...enquiryData, source: e.target.value })
-                    }
-                    className="w-full p-2.5 border rounded-lg text-sm bg-gray-50"
-                  />
+                  <div className="space-y-1">
+                    <SourceSelect
+                      value={enquiryData.source}
+                      onChange={(src) =>
+                        setEnquiryData({ ...enquiryData, source: src })
+                      }
+                      placeholder="Select Source (e.g. Meta, Google)"
+                      selectClassName="w-full p-2.5 border rounded-lg text-sm bg-gray-50"
+                      inputClassName="w-full p-2.5 border border-blue-300 rounded-lg text-sm bg-white mt-1.5 focus:ring-2 ring-blue-500/20 outline-none"
+                    />
+                  </div>
                 </div>
                 <textarea
                   placeholder="Specific requirements or remarks..."

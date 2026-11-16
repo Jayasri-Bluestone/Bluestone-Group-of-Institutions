@@ -33,6 +33,7 @@ import { OtherServices } from './components/pages/OtherServices';
 import PrivacyPolicy from './components/pages/PrivacyPolicy';
 import { GalleryPage } from './components/pages/Gallery';
 import { CareersPage } from './components/pages/Career';
+import StudentDashboard from './components/StudentDashboard/StudentDashboard';
 
 // --- ADMIN CMS IMPORTS (The /admin-login side) ---
 import { AdminLogin } from './components/Login/AdminLogin';
@@ -303,6 +304,9 @@ export default function App() {
           <Route path="/other-services" element={<OtherServices />} />
           <Route path="/bgoi-privacy-policy" element={<PrivacyPolicy />} />
         </Route>
+
+        {/* --- STUDENT DASHBOARD --- */}
+        <Route path="/student-dashboard" element={<StudentDashboard />} />
 
         {/* --- 2. AUTHENTICATION PAGES --- */}
         <Route path="/admin-login" element={<AdminLogin onLoginSuccess={handleLogin} />} />

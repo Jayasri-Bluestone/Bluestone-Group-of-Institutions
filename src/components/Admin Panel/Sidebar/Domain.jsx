@@ -28,6 +28,8 @@ import { API_BASE_URL_PORTAL } from '../../../apiConfig';
 import { RiDeleteBack2Fill, RiDeleteBin4Fill } from 'react-icons/ri';
 import { BiExport } from 'react-icons/bi';
 import { motion, AnimatePresence } from 'framer-motion';
+import SourceSelect from '../../common/SourceSelect';
+import { STATIC_SOURCES } from '../../../utils/sourceConstants';
 const DomainPage = ({ domain, user }) => {
     const getTier = (u) => {
         if (u?.tier) return u.tier;
@@ -158,22 +160,8 @@ const DomainPage = ({ domain, user }) => {
     const [remarksHistoryModal, setRemarksHistoryModal] = useState({ show: false, leadId: null, candidateName: "" });
     const [leadRemarksList, setLeadRemarksList] = useState([]);
     const [loadingRemarksHistory, setLoadingRemarksHistory] = useState(false);
-    const [pageSize, setPageSize] = useState(() => {
-        try {
-            const saved = sessionStorage.getItem(`domain_leads_pageSize_${domain}`);
-            return saved ? Number(saved) : 10;
-        } catch (e) {
-            return 10;
-        }
-    });
-    const [pageSizeValue, setPageSizeValue] = useState(() => {
-        try {
-            const saved = sessionStorage.getItem(`domain_leads_pageSize_${domain}`);
-            return saved ? Number(saved) : 10;
-        } catch (e) {
-            return 10;
-        }
-    });
+    const [pageSize, setPageSize] = useState(10);
+    const [pageSizeValue, setPageSizeValue] = useState(10);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [selectedLead, setSelectedLead] = useState(null);
     const [masterData, setMasterData] = useState([]);
@@ -198,6 +186,14 @@ const DomainPage = ({ domain, user }) => {
     const [sourceTypeFilter, setSourceTypeFilter] = useState('All');
     const [sourceFilter, setSourceFilter] = useState('All');
     const [availableSources, setAvailableSources] = useState([]);
+    const [isCustomFilter, setIsCustomFilter] = useState(false);
+
+    const otherSources = useMemo(() => {
+        const staticLower = new Set(STATIC_SOURCES.map(s => s.toLowerCase()));
+        return (availableSources || [])
+            .map(s => String(s).trim())
+            .filter(s => s && !staticLower.has(s.toLowerCase()));
+    }, [availableSources]);
     const [tableDisplayMode, setTableDisplayMode] = useState('enquiries');
     const [pipelineModalState, setPipelineModalState] = useState({ show: false, status: '', universityName: '', courseName: '', remarks: '', file: null });
     const [agentCompanies, setAgentCompanies] = useState([]);
@@ -446,10 +442,9 @@ const DomainPage = ({ domain, user }) => {
             const savedLimitKey = `domain_leads_pageSize_${domain}`;
 
             const savedPage = Number(sessionStorage.getItem(savedPageKey)) || 1;
-            const savedLimit = Number(sessionStorage.getItem(savedLimitKey)) || Number(pageSize) || 10;
 
             let page = pageParam !== null ? pageParam : savedPage;
-            let limit = limitParam !== null ? limitParam : savedLimit;
+            let limit = limitParam !== null ? limitParam : pageSize;
 
             if (filterChanged && pageParam === null) {
                 page = 1;
@@ -575,13 +570,13 @@ const DomainPage = ({ domain, user }) => {
                 else if (viewMode === 'waiting') params.set('status', 'Waiting for Confirmation');
                 else if (viewMode === 'confirmed') params.set('status', 'Confirmed');
                 else if (viewMode === 'interested') params.set('status', 'Interested');
-                else if (viewMode === 'not-interested') params.set('status', 'Not Interested');
+                else if (viewMode === 'not-interested') params.set('status', 'Not Interested,Invalid');
                 else if (viewMode === 'dropped') params.set('status', 'Dropped');
                 else if (statusFilter !== 'All') params.set('status', statusFilter);
             } else {
                 if (viewMode === 'all') params.set('status', 'New');
                 else if (viewMode === 'lead-status') params.set('status', 'Follow Up');
-                else if (viewMode === 'invalid') params.set('status', 'Invalid');
+                else if (viewMode === 'invalid') params.set('status', 'Not Interested,Invalid');
                 else if (viewMode === 'dropped') params.set('status', 'Dropped');
                 else if (viewMode === 'payment') params.set('payment_status', 'Advance payment,Partial Payment,Full payment,No Fee');
                 else if (statusFilter !== 'All') {
@@ -673,9 +668,8 @@ const DomainPage = ({ domain, user }) => {
         }
     }, [domain, user, navigate, isSuperAdmin]);
     useEffect(() => {
-        const savedLimit = Number(sessionStorage.getItem(`domain_leads_pageSize_${domain}`)) || 10;
-        setPageSize(savedLimit);
-        setPageSizeValue(savedLimit);
+        setPageSize(10);
+        setPageSizeValue(10);
     }, [domain]);
     const fetchUsers = useCallback(async () => {
         if (!isAdminTier) return;
@@ -759,6 +753,7 @@ const DomainPage = ({ domain, user }) => {
         setSourceTypeFilter('All');
         setCompanyFilter('All');
         setSourceFilter('All');
+        setIsCustomFilter(false);
     };
     const deleteLead = async (id, name) => {
         setDeleteRemark("");
@@ -1161,13 +1156,11 @@ const DomainPage = ({ domain, user }) => {
             const allLimit = Math.max(data.total || 0, 1);
             setPageSizeValue('all');
             setPageSize(allLimit);
-            fetchDomainData(1, allLimit);
             return;
         }
         const numeric = Number(value);
         setPageSizeValue(numeric);
         setPageSize(numeric);
-        fetchDomainData(1, numeric);
     };
 
     const overseasApplicationStatuses = ['Enrolled', 'Visa Approved', 'Visa Processing', 'Offer Received', 'University Applied', 'CAS / I-20 Processing', 'Document Collection'];
@@ -1363,6 +1356,7 @@ const DomainPage = ({ domain, user }) => {
             { header: "Category", accessor: (l) => l.category || "" },
             { header: "Interest", accessor: (l) => l.interested_in || "" },
             { header: assignedHeader, accessor: (l) => (isStaffTier ? l.assigned_by_name : l.assigned_to_name) || "" },
+            { header: "Remarks", accessor: (l) => l.latest_remark_subject || l.remarks || "" },
             { header: "Date", accessor: (l) => (l.created_at ? new Date(l.created_at).toLocaleDateString("en-GB") : "") },
             { header: "Status", accessor: (l) => l.status || "" },
         ];
@@ -1396,7 +1390,7 @@ const DomainPage = ({ domain, user }) => {
         waiting: 'Waiting for Confirmation',
         payment: 'All Enrolled Status',
         dropped: 'All Dropped Leads',
-        invalid: 'All Invalid Enquiries',
+        invalid: 'All Not Interested Enquiries',
     };
     const activeViewTitle = viewTitleMap[viewMode] || viewTitleMap.all;
 
@@ -1571,19 +1565,61 @@ const DomainPage = ({ domain, user }) => {
                     <div className="flex-1 min-w-[140px]">
                         <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Source</label>
                         <div className="relative group">
-                            <input
-                                list="domain-source-options"
-                                value={sourceFilter === 'All' ? '' : sourceFilter}
-                                onChange={(e) => setSourceFilter(e.target.value || 'All')}
-                                placeholder="Search Sources..."
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all"
-                            />
-                            <datalist id="domain-source-options">
-                                {availableSources.map(s => (
-                                    <option key={s} value={s} />
+                            <select
+                                value={
+                                    sourceFilter === 'All'
+                                        ? 'All'
+                                        : STATIC_SOURCES.includes(sourceFilter)
+                                        ? sourceFilter
+                                        : isCustomFilter || (sourceFilter && sourceFilter !== 'All')
+                                        ? '__CUSTOM__'
+                                        : 'All'
+                                }
+                                onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === '__CUSTOM__') {
+                                        setIsCustomFilter(true);
+                                        if (sourceFilter === 'All' || STATIC_SOURCES.includes(sourceFilter)) {
+                                            setSourceFilter('');
+                                        }
+                                    } else {
+                                        setIsCustomFilter(false);
+                                        setSourceFilter(val);
+                                    }
+                                }}
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all appearance-none cursor-pointer"
+                            >
+                                <option value="All">All Sources</option>
+                                {STATIC_SOURCES.map(s => (
+                                    <option key={s} value={s}>{s}</option>
                                 ))}
-                            </datalist>
+                                <option value="__CUSTOM__">Custom Source</option>
+                            </select>
+                            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
                         </div>
+                        {isCustomFilter && (
+                            <div className="relative mt-1.5 flex items-center gap-1">
+                                <input
+                                    type="text"
+                                    value={sourceFilter === 'All' ? '' : sourceFilter}
+                                    onChange={(e) => setSourceFilter(e.target.value || 'All')}
+                                    placeholder="Type custom source..."
+                                    className="w-full bg-white border border-blue-400 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-2 ring-blue-500/20"
+                                    autoFocus
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsCustomFilter(false);
+                                        setSourceFilter('All');
+                                    }}
+                                    className="px-2 py-1 text-[10px] font-bold text-slate-500 hover:text-red-500 bg-slate-100 hover:bg-red-50 rounded-lg border border-slate-200 transition-colors"
+                                    title="Clear custom filter"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        )}
                     </div>
 
                     <div className="flex-1 min-w-[140px]">
@@ -1602,6 +1638,29 @@ const DomainPage = ({ domain, user }) => {
                                 ))}
                             </select>
                             <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
+                        </div>
+                    </div>
+
+                    <div className="flex-1 min-w-[140px]">
+                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Start Date</label>
+                        <div className="relative group">
+                            <input
+                                type="date"
+                                value={drillStartDate || ''}
+                                onChange={(e) => setDrillStartDate(e.target.value || null)}
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all"
+                            />
+                        </div>
+                    </div>
+                    <div className="flex-1 min-w-[140px]">
+                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">End Date</label>
+                        <div className="relative group">
+                            <input
+                                type="date"
+                                value={drillEndDate || ''}
+                                onChange={(e) => setDrillEndDate(e.target.value || null)}
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all"
+                            />
                         </div>
                     </div>
 
@@ -1667,15 +1726,17 @@ const DomainPage = ({ domain, user }) => {
                     <span>Entries per page</span>
                 </div>
                 <div className="flex items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={bulkDeleteLeads}
-                        disabled={selectedLeadIds.length === 0}
-                        className="px-1.5 py-1.5 rounded-lg text-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
-                        title="Delete selected leads"
-                    >
-                        <RiDeleteBin4Fill />
-                    </button>
+                    {isSuperAdmin && (
+                        <button
+                            type="button"
+                            onClick={bulkDeleteLeads}
+                            disabled={selectedLeadIds.length === 0}
+                            className="px-1.5 py-1.5 rounded-lg text-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
+                            title="Delete selected leads"
+                        >
+                            <RiDeleteBin4Fill />
+                        </button>
+                    )}
 
                     {selectedLeadIds.length > 0 && !isStaffTier && (
                         <div className="flex items-center gap-1 bg-blue-50 p-1 rounded-lg border border-blue-100 animate-in fade-in slide-in-from-left-2 duration-200">
@@ -1743,7 +1804,7 @@ const DomainPage = ({ domain, user }) => {
                         <RefreshCcw size={14} className={loading ? "animate-spin" : ""} />
                     </button>
                     <div className="text-[10px] font-black text-blue-600 bg-blue-50 px-2 py-1 rounded">
-                        TOTAL: {data.total || 0} LEADS
+                        SHOWING {filteredLeads.length} OF {data.total || 0} LEADS
                     </div>
                 </div>
             </div>
@@ -1762,6 +1823,7 @@ const DomainPage = ({ domain, user }) => {
                         onToggleSelectLead={toggleSelectLead}
                         allVisibleSelected={allVisibleSelected}
                         onToggleSelectAllVisible={toggleSelectAllVisible}
+                        isSuperAdmin={isSuperAdmin}
                     />
                 ) : (
                 <div className={`overflow-x-auto ${filteredLeads.length > 10 ? 'max-h-[70vh] overflow-y-auto' : ''}`}>
@@ -1808,7 +1870,9 @@ const DomainPage = ({ domain, user }) => {
                                         />
                                     </td>
                                     <td className="p-2.5 border-r border-slate-50">
-                                        <p className="font-bold text-slate-800 text-[11.5px] whitespace-normal break-words leading-tight">{lead.student_name}</p>
+                                        <p className="font-bold text-slate-800 text-[11.5px] whitespace-normal break-words leading-tight">
+                                            {lead.student_name} {lead.last_name || ''}
+                                        </p>
                                         <p className="text-[10px] text-slate-400 whitespace-normal break-words mt-0.5">{lead.lead_code || `#${lead.id}`}</p>
                                     </td>
                                     <td className="p-2.5 text-[11px] font-medium text-slate-600 border-r border-slate-50 whitespace-normal">{lead.phone}</td>
@@ -1864,7 +1928,7 @@ const DomainPage = ({ domain, user }) => {
                                     </td>
                                     <td className="p-2.5 border-r border-slate-50">
                                         <select
-                                            value={lead.status}
+                                            value={lead.status || lead.primary_status || ''}
                                             onChange={(e) => updateStatus(lead.id, e.target.value, null, lead.student_name)}
                                             className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded border border-transparent outline-none cursor-pointer w-fit ${getStatusStyle(lead.status)}`}
                                         >
@@ -1885,7 +1949,7 @@ const DomainPage = ({ domain, user }) => {
                                                 <option value="Waiting for Confirmation">Waiting for Confirmation</option>
                                                 <option value="Enrolled">Enrolled</option>
                                                 <option value="Dropped">Dropped</option>
-                                                <option value="Invalid">Invalid</option>
+                                                <option value="Not Interested">Not Interested</option>
                                             </>
                                         )}
                                         </select>
@@ -1906,20 +1970,24 @@ const DomainPage = ({ domain, user }) => {
                                             >
                                                 <History size={15} />
                                             </button>
-                                            <button
-                                                onClick={() => handleEditLead(lead)}
-                                                className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded transition-colors border border-emerald-100"
-                                                title="Edit Lead"
-                                            >
-                                                <Edit size={15} />
-                                            </button>
-                                            <button
-                                                onClick={() => deleteLead(lead.id, lead.student_name)}
-                                                className="p-1.5 text-red-600 hover:bg-red-100 rounded transition-colors border border-red-100"
-                                                title="Delete Lead"
-                                            >
-                                                <Trash2 size={15} />
-                                            </button>
+                                            {isSuperAdmin && (
+                                                <>
+                                                    <button
+                                                        onClick={() => handleEditLead(lead)}
+                                                        className="p-1.5 text-emerald-600 hover:bg-emerald-100 rounded transition-colors border border-emerald-100"
+                                                        title="Edit Lead"
+                                                    >
+                                                        <Edit size={15} />
+                                                    </button>
+                                                    <button
+                                                        onClick={() => deleteLead(lead.id, lead.student_name)}
+                                                        className="p-1.5 text-red-600 hover:bg-red-100 rounded transition-colors border border-red-100"
+                                                        title="Delete Lead"
+                                                    >
+                                                        <Trash2 size={15} />
+                                                    </button>
+                                                </>
+                                            )}
                                         </div>
                                     </td>
                                 </tr>
@@ -2018,11 +2086,12 @@ const DomainPage = ({ domain, user }) => {
                             </div>
                             <div className="space-y-1.5">
                                 <label className="text-[10px] font-black text-slate-400 uppercase">Source</label>
-                                <input
-                                    type="text"
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:bg-white focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all"
+                                <SourceSelect
                                     value={selectedLead.source || ''}
-                                    onChange={(e) => setSelectedLead({ ...selectedLead, source: e.target.value })}
+                                    onChange={(src) => setSelectedLead({ ...selectedLead, source: src })}
+                                    placeholder="Select Source (e.g. Meta, Google)"
+                                    selectClassName="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:bg-white focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
+                                    inputClassName="w-full px-3 py-2 bg-white border border-blue-300 rounded-xl text-xs font-medium text-slate-700 outline-none focus:ring-2 ring-blue-500/20 focus:border-blue-500 transition-all mt-1.5"
                                 />
                             </div>
                             
@@ -2065,46 +2134,6 @@ const DomainPage = ({ domain, user }) => {
                                                 value={selectedLead.course_name || ''}
                                                 onChange={(e) => setSelectedLead({ ...selectedLead, course_name: e.target.value })}
                                                 placeholder="e.g. Nursing MSc"
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                        <div>
-                                            <label className="text-[10px] font-black text-slate-400 uppercase">URM Name</label>
-                                            <input
-                                                className="w-full p-2 border rounded-lg text-sm"
-                                                value={selectedLead.urm_name || ''}
-                                                onChange={(e) => setSelectedLead({ ...selectedLead, urm_name: e.target.value })}
-                                                placeholder="e.g. Vikash Kumar"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="text-[10px] font-black text-slate-400 uppercase">URM Phone</label>
-                                            <input
-                                                className="w-full p-2 border rounded-lg text-sm"
-                                                value={selectedLead.urm_phone || ''}
-                                                onChange={(e) => setSelectedLead({ ...selectedLead, urm_phone: e.target.value })}
-                                                placeholder="e.g. 9147399719"
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                        <div>
-                                            <label className="text-[10px] font-black text-slate-400 uppercase">Primary Status</label>
-                                            <input
-                                                className="w-full p-2 border rounded-lg text-sm"
-                                                value={selectedLead.primary_status || ''}
-                                                onChange={(e) => setSelectedLead({ ...selectedLead, primary_status: e.target.value })}
-                                                placeholder="e.g. Offer Issued"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="text-[10px] font-black text-slate-400 uppercase">Secondary Status</label>
-                                            <input
-                                                className="w-full p-2 border rounded-lg text-sm"
-                                                value={selectedLead.secondary_status || ''}
-                                                onChange={(e) => setSelectedLead({ ...selectedLead, secondary_status: e.target.value })}
-                                                placeholder="e.g. Conditional Offer"
                                             />
                                         </div>
                                     </div>

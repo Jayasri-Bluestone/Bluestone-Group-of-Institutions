@@ -1,9 +1,9 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import Cropper from 'react-easy-crop';
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
-import { RefreshCcw, ChevronUp, Plus, ChevronDown, MessageSquare, User, PenTool, CreditCard, ChevronRight, Mail, FileText, UploadCloud, CheckCircle2, XCircle, Clock, Eye, Trash2, Download, X, GraduationCap, Award, History, FolderOpen, Send, Paperclip } from "lucide-react";
+import { RefreshCcw, ChevronUp, Plus, ChevronDown, MessageSquare, User, PenTool, CreditCard, ChevronRight, Mail, FileText, UploadCloud, CheckCircle2, XCircle, Clock, Eye, Trash2, Download, X, GraduationCap, Award, History, FolderOpen, Send, Paperclip, Layers, Search } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import LoadingScreen from "../Layout/LoadingScreen";
 import { formatToLocalDateTime, parseAsIST } from "../../../utils/timeUtils";
@@ -12,6 +12,7 @@ import { confirmToast } from "../../../utils/toastConfirm";
 import Pagination from "../Layout/Pagination";
 import Editor from 'react-simple-wysiwyg';
 import { getDomainIdLabel } from '../../../utils/domainUtils';
+import SourceSelect from '../../common/SourceSelect';
 
 const COMMENT_SUBJECTS = [
   "Application Related Comment",
@@ -28,6 +29,7 @@ const COMMENT_SUBJECTS = [
   "TT Copy Uploaded",
   "Uploaded",
   "Urgent Update Required",
+  "Not Interested",
   "Others"
 ];
 
@@ -128,6 +130,7 @@ const LeadDetails = ({ user }) => {
       },
     }
   });
+  const [profileDraft, setProfileDraft] = useState({});
   const [remarkMessages, setRemarkMessages] = useState([]);
   const [domainStaff, setDomainStaff] = useState([]);
   const [showAddMessage, setShowAddMessage] = useState(false);
@@ -262,6 +265,19 @@ const LeadDetails = ({ user }) => {
       ]);
 
       setLead(json);
+
+      setProfileDraft({
+        passport_no: "",
+        intake: "",
+        email: "",
+        source: "",
+        student_name: "",
+        last_name: "",
+        remarks: "",
+        university_student_id: "",
+        university_name: "",
+        course_name: "",
+      });
 
       setRemarksDraft(json.remarks || "");
       setFranchiseCommentsDraft(json.franchise_comments || "");
@@ -446,6 +462,39 @@ const LeadDetails = ({ user }) => {
       toast.error("Save failed", { id: tid, duration: 4000 });
     }
   };
+
+  const saveProfileDetails = async () => {
+    if (!(await confirmToast("Save additional details?", "Save"))) return;
+    const tid = toast.loading("Saving details...");
+    
+    // Create payload containing only keys that have values in draft
+    const payload = {};
+    for (const key of Object.keys(profileDraft)) {
+        if (profileDraft[key] && String(profileDraft[key]).trim() !== "") {
+            payload[key] = profileDraft[key];
+        }
+    }
+
+    try {
+      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.msg || errorData.message || "Save failed");
+      }
+      toast.success("Details saved successfully", { id: tid, duration: 3000 });
+      fetchLead(); // Reload data
+    } catch (err) {
+      toast.error(err.message || "Failed to save details", { id: tid, duration: 4000 });
+    }
+  };
+
 
   const viewPaymentHistory = async () => {
     try {
@@ -1371,27 +1420,68 @@ const LeadDetails = ({ user }) => {
                 transition={{ duration: 0.3 }}
                 className="overflow-hidden"
               >
-                <div className="p-6 pt-1 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
-                  <InfoRow label={lead.domain?.toLowerCase() === 'college contacts' ? "Name of the college" : "Name"} value={lead.student_name || "N/A"} />
-                  {lead.passport_number && <InfoRow label="Passport" value={lead.passport_number} />}
-                  <InfoRow label="Phone" value={lead.phone || "N/A"} />
-                  <InfoRow label={lead.domain?.toLowerCase() === 'college contacts' ? "Mail ID" : "Email"} value={lead.email || "N/A"} />
-                  <InfoRow label="Domain" value={lead.domain || "N/A"} />
-                  <InfoRow label={lead.domain?.toLowerCase() === 'college contacts' ? "Purpose of visit" : "Category"} value={lead.category || "N/A"} />
-                  {lead.domain?.toLowerCase() !== 'college contacts' && (
-                    <InfoRow label="Interest" value={lead.interested_in || "General Enquiry"} />
+                <div className="p-6 pt-1">
+                  {/* Basic & Contact Info */}
+                  <div className="mb-6">
+                    <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest mb-3 border-b border-slate-100 pb-1">Basic & Contact Info</p>
+                    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
+                      <EditableProfileField label={lead.domain?.toLowerCase() === 'college contacts' ? "Name of the college" : "First Name"} fieldKey="student_name" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                      {lead.domain?.toLowerCase() !== 'college contacts' && (
+                        <EditableProfileField label="Last Name" fieldKey="last_name" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                      )}
+                      <EditableProfileField label="Passport" fieldKey="passport_no" lead={{...lead, passport_no: lead.passport_number || lead.passport_no}} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                      <EditableProfileField label="Phone" fieldKey="phone" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                      <EditableProfileField label={lead.domain?.toLowerCase() === 'college contacts' ? "Mail ID" : "Email"} fieldKey="email" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                    </div>
+                  </div>
+
+                  {/* System & Source Info */}
+                  <div className="mb-6">
+                    <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest mb-3 border-b border-slate-100 pb-1">System & Source Info</p>
+                    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
+                      <InfoRow label="Domain" value={lead.domain || "N/A"} />
+                      <InfoRow label={lead.domain?.toLowerCase() === 'college contacts' ? "Purpose of visit" : "Category"} value={lead.category || "N/A"} />
+                      {lead.domain?.toLowerCase() !== 'college contacts' && (
+                        <InfoRow label="Interest" value={lead.interested_in || "General Enquiry"} />
+                      )}
+                      <EditableProfileField label="Source" fieldKey="source" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                      <InfoRow label="Source Type" value={(() => {
+                        const st = (lead.source_type === 'Franchise') ? 'Franchise' :
+                          ((lead.company_name && !['-', 'Bluestone', 'BGOI', 'Bluestone Group of Institutions'].includes(lead.company_name)) ? 'Agent' : (lead.source_type || 'Own'));
+                        return st;
+                      })()} />
+                      <InfoRow label="Status" value={lead.status || "New"} />
+                      <InfoRow label="Assigned" value={lead.assigned_to_name || "Unassigned"} />
+                      <InfoRow label="Manager" value={lead.assigned_by_name || "System Admin"} />
+                      <InfoRow label="Created" value={formatToLocalDateTime(lead.created_at)} />
+                      <InfoRow label="Updated" value={formatToLocalDateTime(lead.updated_at)} />
+                    </div>
+                  </div>
+
+                  {/* Additional / Overseas Details */}
+                  {lead.domain?.toLowerCase().includes('overseas') && (
+                    <div className="mb-6">
+                      <p className="text-[10px] font-bold uppercase text-blue-400 tracking-widest mb-3 border-b border-blue-50 pb-1">Application & University Details</p>
+                      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
+                        <EditableProfileField label="Intake" fieldKey="intake" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                        <EditableProfileField label="Student ID (Uni)" fieldKey="university_student_id" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                        <EditableProfileField label="University Name" fieldKey="university_name" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                        <EditableProfileField label="Course Name" fieldKey="course_name" lead={lead} profileDraft={profileDraft} setProfileDraft={setProfileDraft} />
+                      </div>
+                    </div>
                   )}
-                  <InfoRow label="Source" value={lead.source || "N/A"} />
-                  <InfoRow label="Source Type" value={(() => {
-                    const st = (lead.source_type === 'Franchise') ? 'Franchise' :
-                      ((lead.company_name && !['-', 'Bluestone', 'BGOI', 'Bluestone Group of Institutions'].includes(lead.company_name)) ? 'Agent' : (lead.source_type || 'Own'));
-                    return st;
-                  })()} />
-                  <InfoRow label="Status" value={lead.status || "New"} />
-                  <InfoRow label="Assigned" value={lead.assigned_to_name || "Unassigned"} />
-                  <InfoRow label="Manager" value={lead.assigned_by_name || "System Admin"} />
-                  <InfoRow label="Created" value={formatToLocalDateTime(lead.created_at)} />
-                  <InfoRow label="Updated" value={formatToLocalDateTime(lead.updated_at)} />
+
+                  {/* Save Button for Drafts */}
+                  {Object.values(profileDraft).some(val => val && String(val).trim() !== "") && (
+                    <div className="flex justify-end border-t border-slate-100 pt-4">
+                      <button
+                        onClick={saveProfileDetails}
+                        className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-md transition-colors text-xs flex items-center justify-center tracking-wide"
+                      >
+                        Save Additional Info
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* --- INITIAL REMARKS --- */}
@@ -2059,6 +2149,48 @@ const InfoRow = ({ label, value }) => (
   </div>
 );
 
+const EditableProfileField = ({ label, fieldKey, lead, profileDraft, setProfileDraft, type = "text" }) => {
+  const existingValue = lead[fieldKey];
+  const hasValue = existingValue && String(existingValue).trim() !== "";
+
+  if (hasValue) {
+    return (
+      <div className="p-2 border border-slate-50 rounded-lg hover:bg-slate-50 transition-colors">
+        <p className="text-[8px] font-black uppercase text-slate-400 mb-0.5 tracking-tighter">{label}</p>
+        <p className="text-xs font-bold text-slate-700 truncate" title={existingValue}>{existingValue}</p>
+      </div>
+    );
+  }
+
+  if (fieldKey === 'source') {
+    return (
+      <div className="p-2 border border-blue-50 rounded-lg bg-blue-50/30 transition-colors">
+        <p className="text-[8px] font-black uppercase text-blue-400 mb-0.5 tracking-tighter">{label} <span className="text-[7px] text-blue-300">(Add)</span></p>
+        <SourceSelect
+          value={profileDraft[fieldKey] || ''}
+          onChange={(src) => setProfileDraft(prev => ({ ...prev, [fieldKey]: src }))}
+          placeholder="Select Source"
+          selectClassName="w-full bg-white border border-blue-100 rounded px-2 py-1 text-xs font-bold text-slate-700 outline-none focus:border-blue-400 focus:ring-2 ring-blue-500/20 transition-all cursor-pointer"
+          inputClassName="w-full bg-white border border-blue-200 rounded px-2 py-1 text-xs font-bold text-slate-700 outline-none mt-1 focus:border-blue-400 focus:ring-2 ring-blue-500/20"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-2 border border-blue-50 rounded-lg bg-blue-50/30 transition-colors">
+      <p className="text-[8px] font-black uppercase text-blue-400 mb-0.5 tracking-tighter">{label} <span className="text-[7px] text-blue-300">(Add)</span></p>
+      <input
+        type={type}
+        value={profileDraft[fieldKey] || ''}
+        onChange={(e) => setProfileDraft(prev => ({ ...prev, [fieldKey]: e.target.value }))}
+        className="w-full bg-white border border-blue-100 rounded px-2 py-1 text-xs font-bold text-slate-700 outline-none focus:border-blue-400 focus:ring-2 ring-blue-500/20 transition-all"
+        placeholder={`Enter ${label}...`}
+      />
+    </div>
+  );
+};
+
 const FilePreviewModal = ({ file, onClose }) => {
   if (!file) return null;
   const fileType = String(file.type || "").toLowerCase();
@@ -2269,45 +2401,163 @@ const DocRow = ({ req, upload, onUpload, onDelete, onCheck, uploading, isAdminTi
 };
 
 const cleanDocumentName = (docName) => {
-  return String(docName || "").replace(/\s*\((personal id|educational document|financial document|affidavit document|offer\/cas document|payment receipt|previous visa history|visa filed document)\)/i, "");
+  return String(docName || "").replace(/\s*\((personal id|personal document|educational document|financial document|affidavit document|offer\/cas document|payment receipt|previous visa history|visa filed document)\)/i, "");
 };
 
 const categorizeDocument = (docName) => {
   const name = String(docName || "").toLowerCase();
 
   // 1. Explicit Category Marker Check (100% reliable for custom uploads)
-  if (name.includes("(personal id)")) return "Personal ID";
-  if (name.includes("(educational document)")) return "Educational Documents";
-  if (name.includes("(financial document)")) return "Financial/Bank Documents";
-  if (name.includes("(affidavit document)")) return "Affidavit Documents";
-  if (name.includes("(offer/cas document)")) return "Offer & CAS Documents";
-  if (name.includes("(payment receipt)")) return "Payment Receipts/TT Copy";
-  if (name.includes("(previous visa history)")) return "Previous Visa History";
-  if (name.includes("(visa filed document)")) return "Visa Filed Document";
+  if (name.includes("(personal id)") || name.includes("(personal document)") || name.includes("(personal)")) return "Personal Documents";
+  if (name.includes("(educational document)") || name.includes("(educational)")) return "Educational Documents";
+  if (name.includes("(financial document)") || name.includes("(financial)")) return "Financial/Bank Documents";
+  if (name.includes("(affidavit document)") || name.includes("(affidavit)")) return "Affidavit Documents";
+  if (name.includes("(offer/cas document)") || name.includes("(offer)") || name.includes("(cas)")) return "Offer & CAS Documents";
+  if (name.includes("(payment receipt)") || name.includes("(receipt)")) return "Payment Receipts/TT Copy";
+  if (name.includes("(previous visa history)") || name.includes("(visa history)")) return "Previous Visa History";
+  if (name.includes("(visa filed document)") || name.includes("(visa filed)")) return "Visa Filed Document";
 
   // 2. Keyword-based Match Check (for predefined requirements)
-  if (name.includes("passport") || name.includes("pan") || name.includes("aadhaar") || name.includes("national id") || name.includes("citizenship") || name.includes("license") || name.includes("birth certificate") || name.includes("personal id") || name.includes("aadhar") || name.includes("nid")) {
-    return "Personal ID";
+  // Personal Documents: Passport, Visa, PAN, Aadhaar, National ID, Birth Certificate, Photo ID, etc.
+  if (
+    name.includes("passport") ||
+    name === "visa" ||
+    name === "visa copy" ||
+    name.startsWith("visa ") ||
+    name.endsWith(" visa") ||
+    name.includes("pan") ||
+    name.includes("aadhaar") ||
+    name.includes("aadhar") ||
+    name.includes("national id") ||
+    name.includes("citizenship") ||
+    name.includes("license") ||
+    name.includes("birth certificate") ||
+    name.includes("personal id") ||
+    name.includes("personal document") ||
+    name.includes("voter id") ||
+    name.includes("nid")
+  ) {
+    return "Personal Documents";
   }
-  if (name.includes("marklist") || name.includes("marksheet") || name.includes("transcript") || name.includes("degree") || name.includes("diploma") || name.includes("10th") || name.includes("12th") || name.includes("hsc") || name.includes("sslc") || name.includes("graduation") || name.includes("educational") || name.includes("certificate") || name.includes("academic") || name.includes("ielts") || name.includes("toefl") || name.includes("pte") || name.includes("english test") || name.includes("school") || name.includes("college") || name.includes("lor") || name.includes("recommendation") || name.includes("sop") || name.includes("statement of purpose") || name.includes("resume") || name.includes("cv")) {
+
+  // Educational Documents: SSLC, HSC, 10th, 12th, Degree, Diploma, Marksheets, Transcripts, LOR, SOP, Resume, English tests
+  if (
+    name.includes("marklist") ||
+    name.includes("marksheet") ||
+    name.includes("transcript") ||
+    name.includes("degree") ||
+    name.includes("diploma") ||
+    name.includes("10th") ||
+    name.includes("12th") ||
+    name.includes("hsc") ||
+    name.includes("sslc") ||
+    name.includes("ug ") ||
+    name.startsWith("ug ") ||
+    name.includes("pg ") ||
+    name.startsWith("pg ") ||
+    name.includes("masters") ||
+    name.includes("bachelor") ||
+    name.includes("consolidated") ||
+    name.includes("provisional") ||
+    name.includes("graduation") ||
+    name.includes("educational") ||
+    name.includes("certificate") ||
+    name.includes("academic") ||
+    name.includes("ielts") ||
+    name.includes("toefl") ||
+    name.includes("pte") ||
+    name.includes("duolingo") ||
+    name.includes("english test") ||
+    name.includes("school") ||
+    name.includes("college") ||
+    name.includes("lor") ||
+    name.includes("recommendation") ||
+    name.includes("sop") ||
+    name.includes("statement of purpose") ||
+    name.includes("resume") ||
+    name.includes("cv")
+  ) {
     return "Educational Documents";
   }
-  if (name.includes("bank") || name.includes("statement") || name.includes("financial") || name.includes("loan") || name.includes("solvency") || name.includes("fd") || name.includes("fixed deposit") || name.includes("sponsor") || name.includes("tax") || name.includes("itr") || name.includes("funds") || name.includes("income")) {
+
+  // Financial/Bank Documents
+  if (
+    name.includes("bank") ||
+    name.includes("statement") ||
+    name.includes("financial") ||
+    name.includes("loan") ||
+    name.includes("solvency") ||
+    name.includes("fd") ||
+    name.includes("fixed deposit") ||
+    name.includes("sponsor") ||
+    name.includes("tax") ||
+    name.includes("itr") ||
+    name.includes("funds") ||
+    name.includes("income")
+  ) {
     return "Financial/Bank Documents";
   }
-  if (name.includes("affidavit") || name.includes("stamp") || name.includes("declaration") || name.includes("undertaking") || name.includes("gap")) {
+
+  // Affidavit Documents
+  if (
+    name.includes("affidavit") ||
+    name.includes("stamp") ||
+    name.includes("declaration") ||
+    name.includes("undertaking") ||
+    name.includes("gap")
+  ) {
     return "Affidavit Documents";
   }
-  if (name.includes("offer") || name.includes("cas") || name.includes("coe") || name.includes("admission") || name.includes("i-20") || name.includes("i20") || name.includes("acceptance")) {
+
+  // Offer & CAS Documents
+  if (
+    name.includes("offer") ||
+    name.includes("cas") ||
+    name.includes("coe") ||
+    name.includes("admission") ||
+    name.includes("i-20") ||
+    name.includes("i20") ||
+    name.includes("acceptance")
+  ) {
     return "Offer & CAS Documents";
   }
-  if (name.includes("receipt") || name.includes("tt copy") || name.includes("payment") || name.includes("transaction") || name.includes("invoice") || name.includes("fees paid") || name.includes("fee receipt") || name.includes("telegraphic")) {
+
+  // Payment Receipts/TT Copy
+  if (
+    name.includes("receipt") ||
+    name.includes("tt copy") ||
+    name.includes("payment") ||
+    name.includes("transaction") ||
+    name.includes("invoice") ||
+    name.includes("fees paid") ||
+    name.includes("fee receipt") ||
+    name.includes("telegraphic")
+  ) {
     return "Payment Receipts/TT Copy";
   }
-  if (name.includes("previous visa") || name.includes("visa copy") || name.includes("refusal") || name.includes("travel history") || name.includes("passport stamps") || name.includes("immigration history")) {
+
+  // Previous Visa History
+  if (
+    name.includes("previous visa") ||
+    name.includes("refusal") ||
+    name.includes("travel history") ||
+    name.includes("passport stamps") ||
+    name.includes("immigration history")
+  ) {
     return "Previous Visa History";
   }
-  if (name.includes("visa application") || name.includes("visa file") || name.includes("vaf") || name.includes("appointment") || name.includes("biometric") || name.includes("filed") || name.includes("visa form") || name.includes("visa submission")) {
+
+  // Visa Filed Document
+  if (
+    name.includes("visa application") ||
+    name.includes("visa file") ||
+    name.includes("vaf") ||
+    name.includes("appointment") ||
+    name.includes("biometric") ||
+    name.includes("filed") ||
+    name.includes("visa form") ||
+    name.includes("visa submission")
+  ) {
     return "Visa Filed Document";
   }
 
@@ -2315,23 +2565,82 @@ const categorizeDocument = (docName) => {
 };
 
 const CATEGORIES = [
-  { name: "Personal ID", icon: User, color: "text-rose-600 bg-rose-50 border-rose-100" },
-  { name: "Educational Documents", icon: GraduationCap, color: "text-indigo-600 bg-indigo-50 border-indigo-100" },
-  { name: "Financial/Bank Documents", icon: CreditCard, color: "text-emerald-600 bg-emerald-50 border-emerald-100" },
-  { name: "Affidavit Documents", icon: PenTool, color: "text-amber-600 bg-amber-50 border-amber-100" },
-  { name: "Offer & CAS Documents", icon: Award, color: "text-sky-600 bg-sky-50 border-sky-100" },
-  { name: "Payment Receipts/TT Copy", icon: FileText, color: "text-teal-600 bg-teal-50 border-teal-100" },
-  { name: "Previous Visa History", icon: History, color: "text-violet-600 bg-violet-50 border-violet-100" },
-  { name: "Visa Filed Document", icon: Send, color: "text-cyan-600 bg-cyan-50 border-cyan-100" },
-  { name: "Other Documents", icon: FolderOpen, color: "text-slate-600 bg-slate-50 border-slate-100" }
+  {
+    name: "Personal Documents",
+    icon: User,
+    color: "text-rose-600 bg-rose-50 border-rose-200",
+    headerBg: "bg-rose-50/60",
+    badgeBg: "bg-rose-100 text-rose-700"
+  },
+  {
+    name: "Educational Documents",
+    icon: GraduationCap,
+    color: "text-indigo-600 bg-indigo-50 border-indigo-200",
+    headerBg: "bg-indigo-50/60",
+    badgeBg: "bg-indigo-100 text-indigo-700"
+  },
+  {
+    name: "Financial/Bank Documents",
+    icon: CreditCard,
+    color: "text-emerald-600 bg-emerald-50 border-emerald-200",
+    headerBg: "bg-emerald-50/60",
+    badgeBg: "bg-emerald-100 text-emerald-700"
+  },
+  {
+    name: "Affidavit Documents",
+    icon: PenTool,
+    color: "text-amber-600 bg-amber-50 border-amber-200",
+    headerBg: "bg-amber-50/60",
+    badgeBg: "bg-amber-100 text-amber-700"
+  },
+  {
+    name: "Offer & CAS Documents",
+    icon: Award,
+    color: "text-sky-600 bg-sky-50 border-sky-200",
+    headerBg: "bg-sky-50/60",
+    badgeBg: "bg-sky-100 text-sky-700"
+  },
+  {
+    name: "Payment Receipts/TT Copy",
+    icon: FileText,
+    color: "text-teal-600 bg-teal-50 border-teal-200",
+    headerBg: "bg-teal-50/60",
+    badgeBg: "bg-teal-100 text-teal-700"
+  },
+  {
+    name: "Previous Visa History",
+    icon: History,
+    color: "text-violet-600 bg-violet-50 border-violet-200",
+    headerBg: "bg-violet-50/60",
+    badgeBg: "bg-violet-100 text-violet-700"
+  },
+  {
+    name: "Visa Filed Document",
+    icon: Send,
+    color: "text-cyan-600 bg-cyan-50 border-cyan-200",
+    headerBg: "bg-cyan-50/60",
+    badgeBg: "bg-cyan-100 text-cyan-700"
+  },
+  {
+    name: "Other Documents",
+    icon: FolderOpen,
+    color: "text-slate-600 bg-slate-50 border-slate-200",
+    headerBg: "bg-slate-50/60",
+    badgeBg: "bg-slate-100 text-slate-700"
+  }
 ];
 
-const AddDocumentsModal = ({ category, leadId, leadName, leadEmail, leadCode, onClose, onSuccess }) => {
+const AddDocumentsModal = ({ category: initialCategory = "Personal Documents", leadId, leadName, leadEmail, leadCode, onClose, onSuccess }) => {
+  const [selectedCategory, setSelectedCategory] = useState(initialCategory || "Personal Documents");
   const [file, setFile] = useState(null);
   const [subject, setSubject] = useState("Additional Documents Uploaded");
   const [message, setMessage] = useState("");
   const [includeCandidateBcc, setIncludeCandidateBcc] = useState(false);
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    setSelectedCategory(initialCategory || "Personal Documents");
+  }, [initialCategory]);
 
   useEffect(() => {
     const mainEl = document.querySelector("main.portal-content");
@@ -2362,7 +2671,7 @@ const AddDocumentsModal = ({ category, leadId, leadName, leadEmail, leadCode, on
       const docName = file.name.replace(/\.[^.]+$/, '');
       // Append category marker
       const markers = {
-        "Personal ID": "Personal ID",
+        "Personal Documents": "Personal Document",
         "Educational Documents": "Educational Document",
         "Financial/Bank Documents": "Financial Document",
         "Affidavit Documents": "Affidavit Document",
@@ -2371,8 +2680,8 @@ const AddDocumentsModal = ({ category, leadId, leadName, leadEmail, leadCode, on
         "Previous Visa History": "Previous Visa History",
         "Visa Filed Document": "Visa Filed Document",
       };
-      const marker = markers[category];
-      const finalDocName = marker && category !== "Other Documents" ? `${docName} (${marker})` : docName;
+      const marker = markers[selectedCategory];
+      const finalDocName = marker && selectedCategory !== "Other Documents" ? `${docName} (${marker})` : docName;
 
       const formData = new FormData();
       formData.append("file", file);
@@ -2413,6 +2722,20 @@ const AddDocumentsModal = ({ category, leadId, leadName, leadEmail, leadCode, on
         </div>
 
         <div className="p-5 space-y-3">
+          {/* Category Selector */}
+          <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-4 py-2 border border-slate-100">
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider shrink-0 bg-white border border-slate-200 px-2 py-1 rounded-lg">Category*</span>
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="flex-1 text-xs font-bold text-slate-700 bg-transparent outline-none cursor-pointer"
+            >
+              {CATEGORIES.map(cat => (
+                <option key={cat.name} value={cat.name}>{cat.name}</option>
+              ))}
+            </select>
+          </div>
+
           {/* Dynamic ID Label */}
           <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-4 py-2.5 border border-slate-100">
             <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider shrink-0 bg-white border border-slate-200 px-2 py-1 rounded-lg">
@@ -2702,6 +3025,17 @@ const DocumentManager = ({ leadId, leadName, leadEmail, leadCode, isAdminTier, o
   const [searchTerm, setSearchTerm] = useState("");
   const [previewFile, setPreviewFile] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [targetCategory, setTargetCategory] = useState("Personal Documents");
+  const [selectedCategoryTab, setSelectedCategoryTab] = useState("All");
+  const [collapsedCategories, setCollapsedCategories] = useState({});
+
+  const toggleCategoryCollapse = (catName) => {
+    setCollapsedCategories(prev => ({
+      ...prev,
+      [catName]: !prev[catName]
+    }));
+  };
+
   const fetchDocs = async () => {
     try {
       const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/document-requirements`, {
@@ -2788,62 +3122,6 @@ const DocumentManager = ({ leadId, leadName, leadEmail, leadCode, isAdminTier, o
     finally { setUploading(null); }
   };
 
-  const handleCustomUpload = async (file, docName) => {
-    if (!file) return;
-
-    // Client-side validation
-    const maxSizeBytes = 5 * 1024 * 1024; // 5 MB
-    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
-
-    if (file.size > maxSizeBytes) {
-      toast.error("File size exceeds 5 MB limit");
-      return;
-    }
-
-    if (!allowedTypes.includes(file.type)) {
-      toast.error("Invalid file type. Only PDF and images are allowed.");
-      return;
-    }
-
-    // Auto-append category marker if uploaded inside a specific category (not Other Documents)
-    let finalDocName = docName;
-    if (customUploadGroup && customUploadGroup !== "Other Documents") {
-      const markers = {
-        "Personal ID": "Personal ID",
-        "Educational Documents": "Educational Document",
-        "Financial/Bank Documents": "Financial Document",
-        "Affidavit Documents": "Affidavit Document",
-        "Offer & CAS Documents": "Offer/CAS Document",
-        "Payment Receipts/TT Copy": "Payment Receipt",
-        "Previous Visa History": "Previous Visa History",
-        "Visa Filed Document": "Visa Filed Document"
-      };
-      const marker = markers[customUploadGroup] || customUploadGroup;
-      finalDocName = `${docName} (${marker})`;
-    }
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("documentName", finalDocName);
-
-    setUploading(docName);
-    try {
-      const res = await fetch(`${API_BASE_URL_PORTAL}/api/leads/${leadId}/documents/upload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-        body: formData
-      });
-      if (res.ok) {
-        toast.success("Uploaded successfully");
-        fetchDocs();
-      } else {
-        const errorData = await res.json();
-        toast.error(errorData.msg || "Upload failed");
-      }
-    } catch { toast.error("Error uploading file"); }
-    finally { setUploading(null); }
-  };
-
   const deleteDoc = async (docId) => {
     if (!(await confirmToast("Delete this document?", "Delete"))) return;
     try {
@@ -2858,7 +3136,7 @@ const DocumentManager = ({ leadId, leadName, leadEmail, leadCode, isAdminTier, o
     } catch { toast.error("Delete failed"); }
   };
 
-  const allDocs = [
+  const allDocs = useMemo(() => [
     ...data.requirements.map(req => ({
       id: `req-${req.id}`,
       req,
@@ -2873,113 +3151,462 @@ const DocumentManager = ({ leadId, leadName, leadEmail, leadCode, isAdminTier, o
       onCheck: () => { },
       uploading: uploading === u.document_name
     }))
-  ];
+  ], [data.requirements, data.uploads, uploading]);
 
-  const filteredDocs = allDocs.filter(doc =>
-    doc.req.document_name.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredDocs = useMemo(() => {
+    return allDocs.filter(doc =>
+      doc.req.document_name.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  }, [allDocs, searchTerm]);
+
+  const activeDocs = useMemo(() => {
+    const uploadedDocs = filteredDocs.filter(d => d.upload);
+    const pendingDocs = filteredDocs.filter(d => !d.upload);
+    return [...uploadedDocs, ...pendingDocs];
+  }, [filteredDocs]);
+
+  const docsByCategory = useMemo(() => {
+    const grouped = {};
+    CATEGORIES.forEach(cat => {
+      grouped[cat.name] = [];
+    });
+
+    activeDocs.forEach(doc => {
+      const cat = categorizeDocument(doc.req.document_name);
+      if (!grouped[cat]) {
+        grouped[cat] = [];
+      }
+      grouped[cat].push(doc);
+    });
+
+    return grouped;
+  }, [activeDocs]);
+
+  const activeCategoryObj = useMemo(() => {
+    if (selectedCategoryTab === 'All') return null;
+    return CATEGORIES.find(c => c.name === selectedCategoryTab) || null;
+  }, [selectedCategoryTab]);
+
+  const categoryStats = useMemo(() => {
+    if (selectedCategoryTab === 'All') {
+      const total = activeDocs.length;
+      const uploaded = activeDocs.filter(d => d.upload).length;
+      const pct = total > 0 ? Math.round((uploaded / total) * 100) : 0;
+      return { total, uploaded, pct };
+    }
+    const docs = docsByCategory[selectedCategoryTab] || [];
+    const total = docs.length;
+    const uploaded = docs.filter(d => d.upload).length;
+    const pct = total > 0 ? Math.round((uploaded / total) * 100) : 0;
+    return { total, uploaded, pct };
+  }, [selectedCategoryTab, activeDocs, docsByCategory]);
+
+  const totalUploadedAll = useMemo(() => {
+    return activeDocs.filter(d => d.upload).length;
+  }, [activeDocs]);
 
   if (loading) return <div className="p-10 text-center text-xs text-slate-400 uppercase font-black tracking-widest animate-pulse">Checking checklist...</div>;
 
-  const uploadedDocs = filteredDocs.filter(d => d.upload);
-  const pendingDocs = filteredDocs.filter(d => !d.upload);
-  const activeDocs = [...uploadedDocs, ...pendingDocs];
-
   return (
     <div className="p-4 pt-2">
-      {/* Header: Search & Add Document */}
-      <div className="flex items-center justify-between gap-3 mb-6 px-1">
-        <div className="relative flex-1 max-w-xs">
-          <input
-            type="text"
-            placeholder="Search documents..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs border border-slate-200 rounded-xl outline-none focus:border-slate-400 bg-slate-50/50 font-medium transition-all"
-          />
-          <FileText className="absolute left-3 top-2.5 text-slate-400" size={13} />
-        </div>
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-black text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-md active:scale-95 shrink-0"
-        >
-          <Plus size={13} /> Add Documents
-        </button>
-      </div>
-
       {/* MAIN SPLIT LAYOUT */}
-      <div className="flex gap-4">
-        {/* LEFT PANEL: Photo + Upload Zone */}
-        <div className="w-52 shrink-0">
-          <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/60 flex flex-col items-center justify-center p-6 text-center gap-5 sticky top-0" style={{ minHeight: '260px' }}>
-            {/* Candidate Photo Uploader */}
+      <div className="flex flex-col lg:flex-row gap-5 items-start">
+        {/* LEFT PANEL: Category Navigation Tabs & Candidate Photo */}
+        <div className="w-full lg:w-72 shrink-0 space-y-4 lg:sticky lg:top-4">
+          {/* Left Side Tab Menus for Categorized Documents */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-2.5">
+            <div className="px-3 pt-1.5 pb-2.5 flex items-center justify-between border-b border-slate-100 mb-1.5">
+              <div className="flex items-center gap-1.5">
+                <Layers size={13} className="text-slate-500" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Categories</span>
+              </div>
+              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                {totalUploadedAll} / {activeDocs.length}
+              </span>
+            </div>
+
+            {/* Vertical Tab Navigation */}
+            <div className="space-y-1">
+              {/* All Documents Tab */}
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryTab('All')}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-all text-left cursor-pointer group ${
+                  selectedCategoryTab === 'All'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border ${
+                    selectedCategoryTab === 'All'
+                      ? 'bg-white/10 border-white/20 text-white'
+                      : 'bg-slate-100 border-slate-200 text-slate-600'
+                  }`}>
+                    <Layers size={13} />
+                  </div>
+                  <span className="truncate">All Documents</span>
+                </div>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ml-2 ${
+                  selectedCategoryTab === 'All'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 text-slate-500'
+                }`}>
+                  {activeDocs.length}
+                </span>
+              </button>
+
+              {/* Each Category Tab */}
+              {CATEGORIES.map(cat => {
+                const docs = docsByCategory[cat.name] || [];
+                const count = docs.length;
+                const uploadedCount = docs.filter(d => d.upload).length;
+                const isComplete = count > 0 && uploadedCount === count;
+                const isSelected = selectedCategoryTab === cat.name;
+                const Icon = cat.icon;
+
+                return (
+                  <button
+                    key={cat.name}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategoryTab(cat.name);
+                      setTargetCategory(cat.name);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-all text-left cursor-pointer group ${
+                      isSelected
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border ${
+                        isSelected
+                          ? 'bg-white/10 border-white/20 text-white'
+                          : cat.color
+                      }`}>
+                        <Icon size={13} />
+                      </div>
+                      <span className="truncate">{cat.name}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                      {isComplete ? (
+                        <span className={`flex items-center gap-1 text-[9px] font-black px-1.5 py-0.5 rounded-md ${
+                          isSelected
+                            ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-400/30'
+                            : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                        }`}>
+                          <CheckCircle2 size={10} />
+                          {count}
+                        </span>
+                      ) : (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}>
+                          {uploadedCount}/{count}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Candidate Photo & Quick Upload Card */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 flex flex-col items-center text-center gap-4">
             <CandidatePhotoUploader leadId={leadId} />
 
-            <div className="w-full border-t border-slate-200" />
+            <div className="w-full border-t border-slate-100" />
 
-            {/* Document Upload */}
-            <div className="flex flex-col items-center gap-3">
-              <div className="w-10 h-10 rounded-xl border-2 border-dashed border-slate-300 bg-white flex items-center justify-center text-slate-400">
-                <UploadCloud size={18} />
+            {/* Quick Upload Action */}
+            <div className="w-full flex flex-col items-center gap-2">
+              <div className="flex items-center gap-1.5 text-[9px] font-black text-slate-400 uppercase tracking-wider">
+                <UploadCloud size={12} className="text-orange-500" />
+                Documents <span className="text-red-500 font-bold">• Color Scan Only</span>
               </div>
-              <p className="text-[9px] font-black text-slate-500 uppercase tracking-wider leading-tight">
-                Documents<br /><span className="text-red-500">Color Scan Only</span>
-              </p>
               <button
-                onClick={() => setShowAddModal(true)}
-                className="flex items-center gap-1.5 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-full text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all shadow-md active:scale-95"
+                type="button"
+                onClick={() => {
+                  setTargetCategory(selectedCategoryTab !== 'All' ? selectedCategoryTab : "Personal Documents");
+                  setShowAddModal(true);
+                }}
+                className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all shadow-xs active:scale-98"
               >
-                <UploadCloud size={11} />
-                Upload
+                <UploadCloud size={13} />
+                Quick Upload
               </button>
             </div>
           </div>
         </div>
 
-        {/* RIGHT PANEL: Document List */}
-        <div className="flex-1 min-w-0">
-          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2 pl-1">Uploaded Files</p>
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-            {activeDocs.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-14 text-slate-300">
-                <FolderOpen size={32} className="mb-2" />
-                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">No Documents Yet</p>
-                <button
-                  onClick={() => setShowAddModal(true)}
-                  className="mt-3 px-4 py-2 bg-slate-900 hover:bg-black text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all shadow-sm"
-                >
-                  Upload First File
-                </button>
+        {/* RIGHT PANEL: Documents display for selected category tab */}
+        <div className="flex-1 min-w-0 w-full space-y-4">
+          {/* Top Header Card */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 px-4 rounded-2xl border border-slate-200/90 shadow-xs">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border shadow-xs ${
+                selectedCategoryTab === 'All'
+                  ? 'bg-slate-900 text-white border-slate-800'
+                  : (activeCategoryObj?.color || 'bg-slate-100 text-slate-600 border-slate-200')
+              }`}>
+                {selectedCategoryTab === 'All' ? <Layers size={17} /> : (activeCategoryObj ? <activeCategoryObj.icon size={17} /> : <FileText size={17} />)}
               </div>
-            ) : (
-              activeDocs.map(doc => (
-                <DocRow
-                  key={doc.id}
-                  req={doc.req}
-                  upload={doc.upload}
-                  onUpload={handleUpload}
-                  onDelete={deleteDoc}
-                  onCheck={doc.onCheck}
-                  uploading={doc.uploading}
-                  isAdminTier={isAdminTier}
-                  onPreview={setPreviewFile}
-                  isOverseas={isOverseas}
-                  leadId={leadId}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-xs font-black text-slate-800 uppercase tracking-wide truncate">
+                    {selectedCategoryTab === 'All' ? 'All Documents' : selectedCategoryTab}
+                  </h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                    {categoryStats.uploaded} / {categoryStats.total} Uploaded
+                  </span>
+                  {categoryStats.total > 0 && categoryStats.uploaded === categoryStats.total && (
+                    <span className="flex items-center gap-1 text-[9px] font-black text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                      <CheckCircle2 size={10} /> Complete
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] font-semibold text-slate-400 mt-0.5">
+                  {selectedCategoryTab === 'All'
+                    ? `Showing all categories • ${categoryStats.pct}% documents uploaded`
+                    : `${categoryStats.pct}% of documents uploaded in this category`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="relative flex-1 sm:w-56">
+                <input
+                  type="text"
+                  placeholder="Search documents..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-xl outline-none focus:border-slate-400 bg-slate-50/50 font-medium transition-all"
                 />
-              ))
-            )}
-            {/* Bottom inline custom upload link */}
-            {activeDocs.length > 0 && (
-              <div className="px-4 py-2.5 border-t border-slate-50 flex justify-end bg-slate-50/30">
-                <button
-                  onClick={() => setShowAddModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-500 rounded-xl text-[10px] font-black uppercase tracking-widest border border-slate-200 transition-all shadow-sm"
-                >
-                  <Plus size={11} /> Add Document
-                </button>
+                <Search className="absolute left-2.5 top-2 text-slate-400" size={13} />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm("")}
+                    className="absolute right-2 top-2 text-slate-400 hover:text-slate-600"
+                    title="Clear search"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
               </div>
-            )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetCategory(selectedCategoryTab !== 'All' ? selectedCategoryTab : "Personal Documents");
+                  setShowAddModal(true);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-black text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-xs active:scale-95 shrink-0 cursor-pointer"
+              >
+                <Plus size={12} /> Add Document
+              </button>
+            </div>
           </div>
+
+          {/* Document Content View */}
+          {activeDocs.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-14 flex flex-col items-center justify-center text-slate-300">
+              <FolderOpen size={36} className="mb-2 text-slate-300" />
+              <p className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+                {searchTerm ? `No documents matching "${searchTerm}"` : "No Documents Found"}
+              </p>
+              {searchTerm && (
+                <button
+                  onClick={() => setSearchTerm("")}
+                  className="mt-3 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold rounded-lg transition-all"
+                >
+                  Clear Search
+                </button>
+              )}
+            </div>
+          ) : selectedCategoryTab === 'All' ? (
+            /* Render all category cards */
+            CATEGORIES.map(cat => {
+              const docs = docsByCategory[cat.name] || [];
+              if (docs.length === 0) return null;
+
+              const uploadedCount = docs.filter(d => d.upload).length;
+              const totalCount = docs.length;
+              const isComplete = uploadedCount === totalCount && totalCount > 0;
+              const Icon = cat.icon;
+              const isCollapsed = collapsedCategories[cat.name];
+
+              return (
+                <div key={cat.name} className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden transition-all">
+                  {/* Category Header */}
+                  <div
+                    onClick={() => toggleCategoryCollapse(cat.name)}
+                    className={`px-4 py-3 border-b border-slate-100 flex items-center justify-between cursor-pointer select-none ${cat.headerBg || 'bg-slate-50/50'} hover:brightness-98 transition-all`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center border shadow-xs shrink-0 ${cat.color}`}>
+                        <Icon size={14} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-xs font-black text-slate-800 uppercase tracking-wide truncate">{cat.name}</h4>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${cat.badgeBg || 'bg-slate-100 text-slate-600'}`}>
+                            {uploadedCount} / {totalCount} Uploaded
+                          </span>
+                          {isComplete && (
+                            <span className="flex items-center gap-1 text-[9px] font-black text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                              <CheckCircle2 size={10} /> Complete
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTargetCategory(cat.name);
+                          setShowAddModal(true);
+                        }}
+                        className="flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-[10px] font-black uppercase tracking-wider shadow-xs hover:border-slate-300 transition-all cursor-pointer"
+                        title={`Add document to ${cat.name}`}
+                      >
+                        <Plus size={11} /> Add
+                      </button>
+                      <div className="p-1 text-slate-400 hover:text-slate-600 transition-colors">
+                        {isCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Document Rows */}
+                  {!isCollapsed && (
+                    <div className="divide-y divide-slate-100">
+                      {docs.map(doc => (
+                        <DocRow
+                          key={doc.id}
+                          req={doc.req}
+                          upload={doc.upload}
+                          onUpload={handleUpload}
+                          onDelete={deleteDoc}
+                          onCheck={doc.onCheck}
+                          uploading={doc.uploading}
+                          isAdminTier={isAdminTier}
+                          onPreview={setPreviewFile}
+                          isOverseas={isOverseas}
+                          leadId={leadId}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          ) : (
+            /* Render single selected category card */
+            (() => {
+              const docs = docsByCategory[selectedCategoryTab] || [];
+              const cat = activeCategoryObj || {
+                name: selectedCategoryTab,
+                icon: FileText,
+                color: "text-slate-600 bg-slate-50 border-slate-200",
+                headerBg: "bg-slate-50/60",
+                badgeBg: "bg-slate-100 text-slate-600"
+              };
+              const Icon = cat.icon;
+              const uploadedCount = docs.filter(d => d.upload).length;
+              const totalCount = docs.length;
+              const isComplete = uploadedCount === totalCount && totalCount > 0;
+
+              if (docs.length === 0) {
+                return (
+                  <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-14 flex flex-col items-center justify-center text-center">
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 border shadow-xs ${cat.color}`}>
+                      <Icon size={24} />
+                    </div>
+                    <h4 className="text-xs font-black text-slate-800 uppercase tracking-wide">
+                      No {cat.name} Found
+                    </h4>
+                    <p className="text-[11px] text-slate-400 max-w-sm mt-1">
+                      {searchTerm ? `No documents match "${searchTerm}" in this category.` : `No ${cat.name.toLowerCase()} have been added or required yet.`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetCategory(cat.name);
+                        setShowAddModal(true);
+                      }}
+                      className="mt-4 flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-black text-white text-[10px] font-black uppercase tracking-wider rounded-xl transition-all shadow-sm cursor-pointer"
+                    >
+                      <Plus size={12} /> Add {cat.name}
+                    </button>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden transition-all">
+                  {/* Category Header */}
+                  <div className={`px-4 py-3 border-b border-slate-100 flex items-center justify-between ${cat.headerBg || 'bg-slate-50/50'}`}>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center border shadow-xs shrink-0 ${cat.color}`}>
+                        <Icon size={14} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-xs font-black text-slate-800 uppercase tracking-wide truncate">{cat.name}</h4>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${cat.badgeBg || 'bg-slate-100 text-slate-600'}`}>
+                            {uploadedCount} / {totalCount} Uploaded
+                          </span>
+                          {isComplete && (
+                            <span className="flex items-center gap-1 text-[9px] font-black text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                              <CheckCircle2 size={10} /> Complete
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetCategory(cat.name);
+                        setShowAddModal(true);
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-[10px] font-black uppercase tracking-wider shadow-xs hover:border-slate-300 transition-all cursor-pointer"
+                    >
+                      <Plus size={11} /> Add
+                    </button>
+                  </div>
+
+                  {/* Document Rows */}
+                  <div className="divide-y divide-slate-100">
+                    {docs.map(doc => (
+                      <DocRow
+                        key={doc.id}
+                        req={doc.req}
+                        upload={doc.upload}
+                        onUpload={handleUpload}
+                        onDelete={deleteDoc}
+                        onCheck={doc.onCheck}
+                        uploading={doc.uploading}
+                        isAdminTier={isAdminTier}
+                        onPreview={setPreviewFile}
+                        isOverseas={isOverseas}
+                        leadId={leadId}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()
+          )}
         </div>
       </div>
 
@@ -2992,7 +3619,7 @@ const DocumentManager = ({ leadId, leadName, leadEmail, leadCode, isAdminTier, o
 
       {showAddModal && (
         <AddDocumentsModal
-          category="General"
+          category={targetCategory}
           leadId={leadId}
           leadName={leadName}
           leadEmail={leadEmail}

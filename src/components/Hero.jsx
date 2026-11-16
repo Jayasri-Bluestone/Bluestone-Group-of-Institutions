@@ -40,7 +40,7 @@ export function Hero() {
           <motion.div
             key={i}
             className="absolute w-2 h-2 bg-red-600 rounded-full opacity-20"
-            initial={{ 
+            initial={{
               x: Math.random() * (typeof window !== 'undefined' ? window.innerWidth : 1000),
               y: Math.random() * (typeof window !== 'undefined' ? window.innerHeight : 800)
             }}
@@ -80,7 +80,7 @@ export function Hero() {
           >
             Building <br />
             <span className="bg-gradient-to-r from-red-600 via-rose-500 to-red-700 bg-clip-text text-transparent">
-              Tomorrow's Success 
+              Tomorrow's Success
               <span className='text-black'> Today</span>
             </span>
           </motion.h1>
@@ -100,18 +100,18 @@ export function Hero() {
             transition={{ duration: 0.8, delay: 0.6 }}
             className="flex flex-col sm:flex-row gap-4"
           >
-            <Button 
-              size="lg" 
+            <Button
+              size="lg"
               onClick={() => scrollToSection('business-focus')}
               className="bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 text-white text-lg px-8 py-6 shadow-xl hover:shadow-2xl transition-all group"
             >
               Explore Our Business
               <ArrowRight className="ml-2 group-hover:translate-x-1 transition-transform" size={20} />
             </Button>
-            
-            <Button 
-              size="lg" 
-              variant="outline" 
+
+            <Button
+              size="lg"
+              variant="outline"
               onClick={() => scrollToSection('contact')}
               className="border-2 border-red-600 text-red-600 hover:bg-red-50 text-lg px-8 py-6 backdrop-blur-sm"
             >
